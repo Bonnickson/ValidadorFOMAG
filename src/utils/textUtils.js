@@ -8,6 +8,24 @@ export function escapeRegExp(string) {
 }
 
 /**
+ * Verifica si el texto normalizado contiene el número de documento,
+ * tolerando separadores de miles (puntos, comas o espacios) provenientes de PDF o OCR.
+ */
+export function contieneDocumento(textoNorm, nroDocumento) {
+    if (!textoNorm || !nroDocumento) return false;
+    const docUpper = String(nroDocumento).trim().toUpperCase();
+    if (!docUpper) return false;
+    if (textoNorm.includes(docUpper)) return true;
+
+    const docSinEspacios = docUpper.replace(/[\s.,-]+/g, "");
+    if (docSinEspacios.length >= 4) {
+        const textoSinEspacios = textoNorm.replace(/\s+/g, "");
+        if (textoSinEspacios.includes(docSinEspacios)) return true;
+    }
+    return false;
+}
+
+/**
  * Normaliza texto para búsqueda:
  * - Remueve diacríticos / tildes
  * - Reemplaza toda variedad de guiones (en-dash –, em-dash —, minus −, hyphen -) y signos por espacios

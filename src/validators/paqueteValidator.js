@@ -14,6 +14,8 @@ import {
     CODIGOS_DIARIOS,
     CODIGOS_PALIATIVOS,
     REGEX_SERVICIO_ARCHIVO,
+    REGEX_5_VM_EVENTO,
+    REGEX_6_OM_EVENTO,
 } from "../config/constants.js";
 import {
     normalizeForSearch,
@@ -22,6 +24,7 @@ import {
     extraerCantidadAutorizacion,
     estaFechaEnPeriodo,
     formatearPeriodoLegible,
+    contieneDocumento,
 } from "../utils/textUtils.js";
 import {
     extraerTextoPDF,
@@ -65,8 +68,9 @@ export function validarArchivosPermitidosPaquete(
 
         const esArchivoValido =
             patronServicio.test(nombreLower) ||
-            ((convenio === "fomag" || convenio === "nueva-eps") && patron2Paq.test(nombreLower)) ||
-            (convenio === "nueva-eps" && (patron3Adres.test(nombreLower) || /^6\s+om\.pdf$/i.test(nombreLower)));
+            ((convenio === "fomag" || convenio === "nueva-eps") &&
+                (patron2Paq.test(nombreLower) || REGEX_5_VM_EVENTO.test(nombreLower) || REGEX_6_OM_EVENTO.test(nombreLower))) ||
+            (convenio === "nueva-eps" && patron3Adres.test(nombreLower));
 
         if (!esArchivoValido) {
             archivosNoPermitidos.push(archivo.name);
@@ -156,10 +160,8 @@ export async function validarPorPaquete(
         }
     }
 
-    // Solo validar paquetes con sus reglas si es paquete parametrizado o evento
-    const esEventoValidacion = tipoPaquete === "EVENTO" || Boolean(
-        resultados[carpeta]?.datosMatriz?.esFacturarEvento
-    );
+    // Solo validar paquetes con sus reglas si es paquete parametrizado o evento (independientes)
+    const esEventoValidacion = tipoPaquete === "EVENTO";
     const esPaqueteValido = esEventoValidacion || PAQUETES_SOPORTADOS.includes(tipoPaquete) || tipoPaquete.startsWith("CPF") || Boolean(REGLAS_TERAPIAS_PAQUETES[tipoPaquete]);
     if (esPaqueteValido) {
         validarNuevoPaquete(
@@ -197,7 +199,8 @@ export async function validarPorPaquete(
             resultados,
             convenio,
             tipoPaquete,
-            periodoPermitido
+            periodoPermitido,
+            onProgresoArchivo
         );
     }
 
@@ -245,7 +248,8 @@ export async function validarPorPaquete(
                         resultados,
                         convenio,
                         tipoPaquete,
-                        periodoPermitido
+                        periodoPermitido,
+                        onProgresoArchivo
                     );
                 }
             }
@@ -266,7 +270,8 @@ export async function validarPorPaquete(
             carpeta,
             nroDocumento,
             resultados,
-            convenio
+            convenio,
+            onProgresoArchivo
         );
     } else if (convenio === "nueva-eps") {
         resultados[carpeta].servicios.add("General");
@@ -306,21 +311,46 @@ export async function validarPorPaquete(
         const colsOmitidas = new Set(
             (mat.columnasOmitidas || resultados[carpeta].columnasOmitidasMatriz || []).map(c => String(c).toUpperCase())
         );
-        const todosServicios = [
-            "VM",
-            ...(FEATURE_RIESGO_JURIDICO_ACTIVO ? ["VMRJ"] : []),
-            "VENF",
-            "ENF",
-            "TF",
-            "TR",
-            "TRS",
-            "FON",
-            "TO",
-            "NUT",
-            "TS",
-            "PSI",
-            "APL",
-        ];
+        const todosServicios = esPacienteSoloEvento
+            ? [
+                "VM",
+                ...(FEATURE_RIESGO_JURIDICO_ACTIVO ? ["VMRJ"] : []),
+                "VENF",
+                "ENF6",
+                "ENF8",
+                "ENF12",
+                "ENF12N",
+                "ENF24",
+                "CUI6",
+                "CUI8",
+                "CUI12",
+                "CUI12N",
+                "CUI24",
+                "TF",
+                "TR",
+                "TRS",
+                "FON",
+                "TO",
+                "NUT",
+                "TS",
+                "PSI",
+                "APL",
+            ]
+            : [
+                "VM",
+                ...(FEATURE_RIESGO_JURIDICO_ACTIVO ? ["VMRJ"] : []),
+                "VENF",
+                "ENF",
+                "TF",
+                "TR",
+                "TRS",
+                "FON",
+                "TO",
+                "NUT",
+                "TS",
+                "PSI",
+                "APL",
+            ];
 
         for (const s of todosServicios) {
             if (colsOmitidas.has(s) || (s === "TRS" && colsOmitidas.has("SUCCION"))) {
@@ -336,18 +366,26 @@ export async function validarPorPaquete(
                     cantEsperada = servEventoMatriz.VMRJ || 0;
                 } else if (s === "VENF") {
                     cantEsperada = servEventoMatriz.VENF || 0;
-                } else if (s === "ENF" || s === "ENF12") {
-                    // Considerar turnos de enfermería/cuidador de evento
-                    cantEsperada = (servEventoMatriz.ENF6 || 0) +
-                        (servEventoMatriz.ENF8 || 0) +
-                        (servEventoMatriz.ENF12 || 0) +
-                        (servEventoMatriz.ENF12N || 0) +
-                        (servEventoMatriz.ENF24 || 0) +
-                        (servEventoMatriz.CUID6 || 0) +
-                        (servEventoMatriz.CUID8 || 0) +
-                        (servEventoMatriz.CUID12 || 0) +
-                        (servEventoMatriz.CUID12N || 0) +
-                        (servEventoMatriz.CUID24 || 0);
+                } else if (s === "ENF6") {
+                    cantEsperada = servEventoMatriz.ENF6 || 0;
+                } else if (s === "ENF8") {
+                    cantEsperada = servEventoMatriz.ENF8 || 0;
+                } else if (s === "ENF12") {
+                    cantEsperada = servEventoMatriz.ENF12 || 0;
+                } else if (s === "ENF12N") {
+                    cantEsperada = servEventoMatriz.ENF12N || 0;
+                } else if (s === "ENF24") {
+                    cantEsperada = servEventoMatriz.ENF24 || 0;
+                } else if (s === "CUI6") {
+                    cantEsperada = servEventoMatriz.CUID6 || 0;
+                } else if (s === "CUI8") {
+                    cantEsperada = servEventoMatriz.CUID8 || 0;
+                } else if (s === "CUI12") {
+                    cantEsperada = servEventoMatriz.CUID12 || 0;
+                } else if (s === "CUI12N") {
+                    cantEsperada = servEventoMatriz.CUID12N || 0;
+                } else if (s === "CUI24") {
+                    cantEsperada = servEventoMatriz.CUID24 || 0;
                 } else if (s === "TF") {
                     cantEsperada = servEventoMatriz.TF || 0;
                 } else if (s === "TR") {
@@ -601,15 +639,13 @@ export async function validarPorPaquete(
  */
 function detectarServicios(nombres) {
     const serviciosEncontrados = new Set();
+    const patronExacto = FEATURE_RIESGO_JURIDICO_ACTIVO
+        ? /^\d+\s+(VMRJ|VM|VENF|ENF12N|ENF12|ENF24|ENF6|ENF8|ENF|CUI12N|CUI12|CUI24|CUI6|CUI8|CH|CS|TF|TRS|TR|TS|PSI|FON|TO|NUT|APL)\.PDF$/i
+        : /^\d+\s+(VM|VENF|ENF12N|ENF12|ENF24|ENF6|ENF8|ENF|CUI12N|CUI12|CUI24|CUI6|CUI8|CH|CS|TF|TRS|TR|TS|PSI|FON|TO|NUT|APL)\.PDF$/i;
     for (const nombre of nombres) {
-        const nombreUpper = nombre.toUpperCase();
-        const match = nombreUpper.match(
-            FEATURE_RIESGO_JURIDICO_ACTIVO
-                ? /\d+\s+(VMRJ|VM|VENF|ENF12N|ENF12|ENF24|ENF6|ENF8|ENF|CUI12N|CUI12|CUI24|CUI6|CUI8|CH|CS|TF|TRS|TR|TS|PSI|FON|TO|NUT|APL)/
-                : /\d+\s+(VM|VENF|ENF12N|ENF12|ENF24|ENF6|ENF8|ENF|CUI12N|CUI12|CUI24|CUI6|CUI8|CH|CS|TF|TRS|TR|TS|PSI|FON|TO|NUT|APL)/
-        );
+        const match = nombre.trim().match(patronExacto);
         if (match) {
-            let servicio = match[1];
+            let servicio = match[1].toUpperCase();
             if (servicio === "SUC") servicio = "SUCCION";
             serviciosEncontrados.add(servicio);
         }
@@ -633,9 +669,7 @@ function validarNuevoPaquete(
         [...serviciosEncontrados].filter((s) => s !== "General" && s !== "PAQ")
     );
 
-    const esEvento = tipoPaquete === "EVENTO" || Boolean(
-        resultados[carpeta]?.datosMatriz?.esFacturarEvento
-    );
+    const esEvento = tipoPaquete === "EVENTO";
 
     const esPaqueteParametrizado = esEvento || PAQUETES_SOPORTADOS.includes(tipoPaquete) || Boolean(REGLAS_TERAPIAS_PAQUETES[tipoPaquete]);
     if (!esPaqueteParametrizado) {
@@ -737,6 +771,31 @@ function validarNuevoPaquete(
     const tienePaq = nombres.some(n => n.toLowerCase() === "2 paq.pdf");
 
     if (esEvento) {
+        // En Nueva EPS, los eventos (excepto cuando el único servicio es VM) requieren 5 VM y 6 OM (o con horas: 5 VM12, 6 OM12, 6 VM12)
+        // En FOMAG son opcionales (si vienen se permiten sin error; si no vienen no se exigen).
+        const esSoloVmEvento = serviciosReales.size === 1 && serviciosReales.has("VM");
+        if (convenio === "nueva-eps" && !esSoloVmEvento) {
+            const tiene5Vm = nombres.some((n) => REGEX_5_VM_EVENTO.test(n));
+            const tiene6Om = nombres.some((n) => REGEX_6_OM_EVENTO.test(n));
+            if (!tiene5Vm) {
+                resultados[carpeta].erroresPorServicio["General"] = resultados[carpeta].erroresPorServicio["General"] || [];
+                resultados[carpeta].erroresPorServicio["General"].push("Falta 5 vm.pdf (o 5 VM con horas)");
+            }
+            if (!tiene6Om) {
+                resultados[carpeta].erroresPorServicio["General"] = resultados[carpeta].erroresPorServicio["General"] || [];
+                resultados[carpeta].erroresPorServicio["General"].push("Falta 6 om.pdf (o 6 OM/VM con horas)");
+            }
+        }
+
+        // Si en EVENTO viene "5 vm.pdf" como soporte complementario de un turno (sin "2 vm.pdf" ni "4 vm.pdf" y sin VM programado en matriz),
+        // no exigir "2 vm" ni "4 vm" para VM.
+        const tiene2o4Vm = nombres.some((n) => /^[24]\s+vm\.pdf$/i.test(n));
+        const vmProgramadoEvento = resultados[carpeta]?.datosMatriz?.serviciosEvento?.VM || 0;
+        if (serviciosReales.has("VM") && !tiene2o4Vm && vmProgramadoEvento === 0 && serviciosReales.size > 1) {
+            serviciosReales.delete("VM");
+            serviciosEncontrados.delete("VM");
+        }
+
         // En modo EVENTO:
         // La autorización puede ser "2 paq.pdf" general O individual "2 [servicio].pdf"
         for (const servicio of serviciosReales) {
@@ -822,15 +881,20 @@ async function validarPDFPaquete(
     resultados,
     convenio = "capital-salud",
     tipoPaquete = "",
-    periodoPermitido = null
+    periodoPermitido = null,
+    onProgresoArchivo = null
 ) {
     let pdf = null;
+    const reportar = (detalle) => {
+        if (onProgresoArchivo) onProgresoArchivo(file.name, detalle);
+    };
     try {
+        reportar("Abriendo PDF...");
         pdf = await pdfjsLib.getDocument({
             data: await file.arrayBuffer(),
         }).promise;
 
-        let texto = await extraerTextoPDF(pdf);
+        let texto = await extraerTextoPDF(pdf, reportar);
         let textoPlanoNorm = normalizeForSearch(texto);
 
         // Extraer fechas digitales iniciales
@@ -838,27 +902,26 @@ async function validarPDFPaquete(
 
         // Helper para reintentar con OCR si aún no se ha ejecutado o si se requiere escanear más páginas
         let paginasOcrProcesadas = 0;
-        const asegurarOCR = async (terminoBuscado = "", maxPags = 2, requerirFecha = false) => {
+        const asegurarOCR = async (terminoBuscado = "", maxPags = 2, requerirFecha = false, detenerAlEncontrar = true) => {
             if (paginasOcrProcesadas < maxPags) {
-                const textoOCR = await extraerTextoOCRDePDF(pdf, maxPags, terminoBuscado, requerirFecha);
+                const textoOCR = await extraerTextoOCRDePDF(pdf, maxPags, terminoBuscado, requerirFecha, detenerAlEncontrar, reportar);
                 paginasOcrProcesadas = Math.max(paginasOcrProcesadas, maxPags);
                 if (textoOCR && textoOCR.trim().length > 0) {
                     texto = (texto + " " + textoOCR).trim();
                     textoPlanoNorm = normalizeForSearch(texto);
-                    if (fechas.length === 0) {
-                        fechas = extraerFechas(texto);
-                    }
+                    fechas = extraerFechas(texto);
                 }
             }
         };
 
         // Si el archivo es de evoluciones (5.pdf) y no se detectaron fechas digitales o su texto está corrupto (Type 3),
-        // activar OCR de inmediato sobre las primeras páginas para rescatar las fechas clínicas
+        // activar OCR sobre todas las páginas para rescatar todas las fechas clínicas
         const numArchivoInicial = file.name.match(/^(\d+) /)?.[1];
         if (numArchivoInicial === "5" && (fechas.length === 0 || tieneTextoCorrupto(texto))) {
-            const pagsEscanear = Math.min(pdf.numPages, 4);
-            await asegurarOCR(nroDocumento, pagsEscanear, true);
+            await asegurarOCR(nroDocumento, pdf.numPages, true, false);
         }
+
+        reportar("Validando documento, fechas, periodo y firmas...");
 
         // Determinar si es archivo "2 paq.pdf" (solo para fomag, o los nuevos)
         const esPaquete = file.name.toLowerCase().includes("paq.pdf") || file.name.toLowerCase().includes("paq");
@@ -870,11 +933,11 @@ async function validarPDFPaquete(
             (numArchivo === "2" || numArchivo === "5") &&
             servicio !== "PAQ"
         ) {
-            if (!textoPlanoNorm.includes(nroDocumento)) {
-                await asegurarOCR(nroDocumento);
+            if (!contieneDocumento(textoPlanoNorm, nroDocumento)) {
+                await asegurarOCR(nroDocumento, Math.min(pdf.numPages, 4));
             }
 
-            if (!textoPlanoNorm.includes(nroDocumento)) {
+            if (!contieneDocumento(textoPlanoNorm, nroDocumento)) {
                 resultados[carpeta].erroresPorServicio[servicio] =
                     resultados[carpeta].erroresPorServicio[servicio] || [];
                 resultados[carpeta].erroresPorServicio[servicio].push(
@@ -898,7 +961,7 @@ async function validarPDFPaquete(
         if (esPaquete && numArchivo === "2" && (tipoPaquete.startsWith("CPF") || PAQUETES_SOPORTADOS.includes(tipoPaquete))) {
             const codigoBuscado = tipoPaquete.toUpperCase();
             if (!textoPlanoNorm.includes(codigoBuscado)) {
-                await asegurarOCR();
+                await asegurarOCR(codigoBuscado, Math.min(pdf.numPages, 4));
             }
 
             // Validar que el código del paquete exista en el PDF
@@ -1365,15 +1428,20 @@ async function validarArchivo3(
     carpeta,
     nroDocumento,
     resultados,
-    convenio
+    convenio,
+    onProgresoArchivo = null
 ) {
     let pdf = null;
+    const reportar = (detalle) => {
+        if (onProgresoArchivo) onProgresoArchivo(file.name, detalle);
+    };
     try {
+        reportar("Abriendo PDF...");
         pdf = await pdfjsLib.getDocument({
             data: await file.arrayBuffer(),
         }).promise;
 
-        let texto = await extraerTextoPDF(pdf);
+        let texto = await extraerTextoPDF(pdf, reportar);
         let textoNorm = normalizeForSearch(texto);
 
         const docNorm = normalizeForSearch(nroDocumento).replace(/[\s.]/g, "");
@@ -1381,13 +1449,15 @@ async function validarArchivo3(
 
         // Si no contiene el documento o está vacío, probar OCR
         if ((docNorm && !textoSinEspacios.includes(docNorm)) || textoNorm.length < 20) {
-            const textoOCR = await extraerTextoOCRDePDF(pdf, Math.min(pdf.numPages, 3), nroDocumento);
+            const textoOCR = await extraerTextoOCRDePDF(pdf, Math.min(pdf.numPages, 3), nroDocumento, false, true, reportar);
             if (textoOCR && textoOCR.trim().length > 0) {
                 texto = (texto + " " + textoOCR).trim();
                 textoNorm = normalizeForSearch(texto);
                 textoSinEspacios = textoNorm.replace(/[\s.]/g, "");
             }
         }
+
+        reportar("Verificando afiliado ADRES...");
 
         resultados[carpeta].pdfs = resultados[carpeta].pdfs || {};
         resultados[carpeta].servicios.add("General");

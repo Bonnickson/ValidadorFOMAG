@@ -28,34 +28,144 @@ async function obtenerWorkerTesseract() {
 }
 
 /**
+ * Recorta los márgenes en blanco de un canvas dejando únicamente el área con contenido visible.
+ * Si toda la imagen es blanca o el recorte no reduce tamaño, devuelve el canvas original.
+ */
+function recortarContenidoNoBlanco(canvas, margen = 24) {
+    const { width, height } = canvas;
+    if (!width || !height) return canvas;
+
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const imgData = ctx.getImageData(0, 0, width, height).data;
+
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+
+    // Muestreo de a 2px para detectar rápidamente el bounding box del contenido
+    const step = 2;
+    for (let y = 0; y < height; y += step) {
+        const rowOffset = y * width * 4;
+        for (let x = 0; x < width; x += step) {
+            const idx = rowOffset + x * 4;
+            if (imgData[idx] < 242 || imgData[idx + 1] < 242 || imgData[idx + 2] < 242) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+    }
+
+    if (maxX <= minX || maxY <= minY) {
+        return canvas;
+    }
+
+    const sx = Math.max(0, minX - margen);
+    const sy = Math.max(0, minY - margen);
+    const ex = Math.min(width, maxX + margen + step);
+    const ey = Math.min(height, maxY + margen + step);
+    const cropW = ex - sx;
+    const cropH = ey - sy;
+
+    // Si prácticamente ocupa toda la hoja, no hace falta copiar
+    if (cropW >= width * 0.95 && cropH >= height * 0.95) {
+        return canvas;
+    }
+
+    const cropped = document.createElement("canvas");
+    cropped.width = cropW;
+    cropped.height = cropH;
+    const cctx = cropped.getContext("2d");
+    cctx.fillStyle = "#ffffff";
+    cctx.fillRect(0, 0, cropW, cropH);
+    cctx.drawImage(canvas, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
+    return cropped;
+}
+
+/**
+ * Mejora el contraste de un canvas para OCR:
+ * - Convierte a blanco puro fondos grises claros y marcas de agua (luminancia > 200).
+ * - Refuerza trazos oscuros para mejorar la lectura de dígitos pequeños en capturas o escaneos.
+ */
+function mejorarContrasteParaOCR(canvas) {
+    const { width, height } = canvas;
+    if (!width || !height) return;
+
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const img = ctx.getImageData(0, 0, width, height);
+    const data = img.data;
+
+    for (let i = 0; i < data.length; i += 4) {
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        if (lum > 200) {
+            data[i] = 255;
+            data[i + 1] = 255;
+            data[i + 2] = 255;
+        } else if (lum < 155) {
+            const v = Math.max(0, Math.round(lum * 0.45));
+            data[i] = v;
+            data[i + 1] = v;
+            data[i + 2] = v;
+        } else {
+            const v = Math.round(lum);
+            data[i] = v;
+            data[i + 1] = v;
+            data[i + 2] = v;
+        }
+    }
+
+    ctx.putImageData(img, 0, 0);
+}
+
+/**
  * Ejecuta OCR sobre una página de PDF.js renderizándola a un canvas
  */
-export async function extraerTextoOCRPagina(page) {
+export async function extraerTextoOCRPagina(page, onProgreso = null) {
     if (typeof window === "undefined" || !window.Tesseract) {
         return "";
     }
     try {
-        const viewport = page.getViewport({ scale: 1.5 }); // Escala 1.5 para óptima nitidez de OCR en números pequeños
+        if (onProgreso) onProgreso("renderizando página...");
+        const baseViewport = page.getViewport({ scale: 1 });
+        const ocrScale = baseViewport.width < 1100 ? 3.0 : 2.5;
+        const viewport = page.getViewport({ scale: ocrScale });
         const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
         canvas.width = viewport.width;
         canvas.height = viewport.height;
+
+        // Fondo blanco explícito para evitar que áreas transparentes del PDF afecten el OCR
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         await page.render({
             canvasContext: ctx,
             viewport: viewport,
         }).promise;
 
+        if (onProgreso) onProgreso("mejorando imagen...");
+        // Recortar márgenes en blanco para enfocar el OCR en el contenido real
+        const targetCanvas = recortarContenidoNoBlanco(canvas, 24);
+        // Eliminar marcas de agua claras y reforzar contraste de dígitos/texto
+        mejorarContrasteParaOCR(targetCanvas);
+
+        if (onProgreso) onProgreso("reconociendo texto (OCR)...");
         const worker = await obtenerWorkerTesseract();
         let ocrText = "";
         if (worker) {
-            const ret = await worker.recognize(canvas);
+            const ret = await worker.recognize(targetCanvas);
             ocrText = ret?.data?.text || "";
         } else {
-            const result = await window.Tesseract.recognize(canvas, "spa");
+            const result = await window.Tesseract.recognize(targetCanvas, "spa");
             ocrText = result?.data?.text || "";
         }
 
+        if (targetCanvas !== canvas) {
+            targetCanvas.width = 0;
+            targetCanvas.height = 0;
+        }
         canvas.width = 0;
         canvas.height = 0;
 
@@ -82,7 +192,7 @@ export function tieneTextoCorrupto(texto) {
         // Caracteres de control ASCII comunes en glifos Type 3 sin mapear (\x00-\x08, \x0E-\x1F)
         if (code < 32 && code !== 9 && code !== 10 && code !== 13) {
             ctrlCount++;
-            if (ctrlCount >= 10) return true;
+            if (ctrlCount >= 6) return true;
         }
     }
     return false;
@@ -93,23 +203,48 @@ export function tieneTextoCorrupto(texto) {
  * Para optimizar velocidad, procesa las primeras páginas (máximo maxPages)
  * o se detiene si el texto acumulado ya satisface un criterio de búsqueda.
  */
-export async function extraerTextoOCRDePDF(pdf, maxPages = 3, terminoEsperado = "", requerirFecha = false) {
+export async function extraerTextoOCRDePDF(
+    pdf,
+    maxPages = 3,
+    terminoEsperado = "",
+    requerirFecha = false,
+    detenerAlEncontrar = true,
+    onProgreso = null
+) {
     let textoOCR = "";
     const total = Math.min(pdf.numPages, maxPages);
     const esperadoNorm = terminoEsperado ? normalizeForSearch(terminoEsperado) : "";
+    const buscandoDesc = [
+        terminoEsperado ? `"${terminoEsperado}"` : "",
+        requerirFecha ? "fechas" : "",
+    ].filter(Boolean).join(" y ");
 
     for (let i = 1; i <= total; i++) {
+        const prefijo = buscandoDesc
+            ? `OCR pág. ${i}/${total} (buscando ${buscandoDesc})`
+            : `OCR pág. ${i}/${total}`;
+        if (onProgreso) onProgreso(prefijo);
         const page = await pdf.getPage(i);
         try {
-            const textoPagina = await extraerTextoOCRPagina(page);
+            const textoPagina = await extraerTextoOCRPagina(
+                page,
+                onProgreso ? (subPaso) => onProgreso(`${prefijo}: ${subPaso}`) : null
+            );
             textoOCR += textoPagina + " ";
 
-            // Si se busca un término y además se requieren fechas, no detenerse hasta tener ambos
-            const tieneEsperado = !esperadoNorm || normalizeForSearch(textoOCR).includes(esperadoNorm);
-            const tieneFecha = !requerirFecha || extraerFechas(textoOCR).length > 0;
+            if (detenerAlEncontrar) {
+                // Si se busca un término y además se requieren fechas, no detenerse hasta tener ambos
+                const ocrNorm = normalizeForSearch(textoOCR);
+                const esperadoSinEspacios = esperadoNorm.replace(/\s+/g, "");
+                const tieneEsperado =
+                    !esperadoNorm ||
+                    ocrNorm.includes(esperadoNorm) ||
+                    (esperadoSinEspacios.length >= 4 && ocrNorm.replace(/\s+/g, "").includes(esperadoSinEspacios));
+                const tieneFecha = !requerirFecha || extraerFechas(textoOCR).length > 0;
 
-            if (tieneEsperado && tieneFecha) {
-                break;
+                if (tieneEsperado && tieneFecha) {
+                    break;
+                }
             }
         } finally {
             if (page && page.cleanup) {
@@ -124,10 +259,13 @@ export async function extraerTextoOCRDePDF(pdf, maxPages = 3, terminoEsperado = 
  * Extrae el texto digital de un PDF página por página.
  * NO ejecuta OCR general automático para no ralentizar el procesamiento masivo.
  */
-export async function extraerTextoPDF(pdf) {
+export async function extraerTextoPDF(pdf, onProgreso = null) {
     let texto = "";
 
     for (let i = 1; i <= pdf.numPages; i++) {
+        if (onProgreso) {
+            onProgreso(`Leyendo texto digital pág. ${i}/${pdf.numPages}...`);
+        }
         const page = await pdf.getPage(i);
         try {
             const content = await page.getTextContent();

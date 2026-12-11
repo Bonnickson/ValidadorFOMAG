@@ -432,6 +432,11 @@ export const REGEX_SERVICIO_ARCHIVO = FEATURE_RIESGO_JURIDICO_ACTIVO
     ? /^([2-5])\s+(vmrj|vm|enf12n|enf12|enf24|enf6|enf8|enf|cui12n|cui12|cui24|cui6|cui8|venf|ch|cs|tf|tr|succion|suc|trs|ts|psi|to|fon|nut|apl)\.pdf$/i
     : /^([2-5])\s+(vm|enf12n|enf12|enf24|enf6|enf8|enf|cui12n|cui12|cui24|cui6|cui8|venf|ch|cs|tf|tr|succion|suc|trs|ts|psi|to|fon|nut|apl)\.pdf$/i;
 
+// Soportes médicos complementarios en eventos (opcional en FOMAG, obligatorio en Nueva EPS):
+// "5 vm.pdf" o "5 VM12.pdf", y "6 om.pdf" / "6 OM12.pdf" / "6 VM12.pdf"
+export const REGEX_5_VM_EVENTO = /^5\s+vm(?:6|8|12n|12|24)?\.pdf$/i;
+export const REGEX_6_OM_EVENTO = /^6\s+(?:om|vm)(?:6|8|12n|12|24)?\.pdf$/i;
+
 /**
  * Obtiene el icono, tipo y estado de reconocimiento de un archivo de soporte
  */
@@ -439,9 +444,14 @@ export function obtenerInfoSoporte(nombreArchivo) {
     if (!nombreArchivo) return { icono: "❌", tipo: "Archivo no reconocido", reconocido: false };
     const nombre = nombreArchivo.trim().toLowerCase();
 
-    // 6 OM / 6 om.pdf (Orden Médica)
-    if (/^6\s+om\.pdf$/i.test(nombre)) {
+    // 6 OM / 6 om.pdf / 6 OM12.pdf / 6 VM12.pdf (Orden Médica)
+    if (REGEX_6_OM_EVENTO.test(nombre)) {
         return { icono: "📝", tipo: "Orden Médica (6 OM)", reconocido: true };
+    }
+
+    // 5 VM con sufijo de horas de turno (ej: 5 VM12.pdf)
+    if (REGEX_5_VM_EVENTO.test(nombre) && !/^5\s+vm\.pdf$/i.test(nombre)) {
+        return { icono: "📑", tipo: "Evolución Clínica VM", reconocido: true };
     }
 
     // 2 PAQ / 2 paq.pdf

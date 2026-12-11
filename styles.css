@@ -645,6 +645,11 @@ body {
     color: var(--text-muted);
 }
 
+.progreso-accion {
+    color: var(--accent);
+    font-weight: 500;
+}
+
 #progresoPorcentaje {
     font-family: var(--font-mono);
     font-size: 13px;
@@ -804,15 +809,15 @@ tbody tr:hover td {
 }
 
 /* ================= SOMBREADO DE REGISTRO SELECCIONADO / ACTIVO ================= */
-/* Grupo de lote/carpeta seleccionado: Azul Acero Corporativo suave */
+/* Grupo de lote/carpeta seleccionado: Azul Acero Corporativo más marcado */
 tbody tr.selected-folder td {
-    background: #e8eef8 !important; /* Azul acero corporativo sutil y profesional */
+    background: #c4d7f5 !important;
     color: #0f2444 !important;
 }
 
 tbody tr.selected-folder td.carpeta-cell {
-    border-left: 3px solid #1e3a8a !important; /* Borde azul marino institucional */
-    background: #d4e2f7 !important;
+    border-left: 4px solid #1e40af !important;
+    background: #a8c5f0 !important;
     color: #1e3a8a !important;
     font-weight: 700 !important;
 }
@@ -820,33 +825,33 @@ tbody tr.selected-folder td.carpeta-cell {
 /* Fila de servicio específica seleccionada: Resaltado contrastante y letra azul */
 tbody tr.selected td,
 tbody tr.selected-service td {
-    background: #dbeafe !important; /* Azul cielo empresarial marcado */
-    color: #1d4ed8 !important; /* Letra en azul */
+    background: #b3cffc !important;
+    color: #1e40af !important;
 }
 
 tbody tr.selected td .carpeta-nombre,
 tbody tr.selected-service td.servicio-nombre {
     font-weight: 700 !important;
-    color: #1d4ed8 !important;
+    color: #1e40af !important;
 }
 
 /* Modo oscuro */
 body.theme-dark tbody tr.selected-folder td {
-    background: #132238 !important; /* Azul noche empresarial profundo */
+    background: #1e3658 !important;
     color: #e2e8f0 !important;
 }
 
 body.theme-dark tbody tr.selected-folder td.carpeta-cell {
-    border-left: 3px solid #3b82f6 !important;
-    background: #1c3558 !important;
-    color: #93c5fd !important;
+    border-left: 4px solid #60a5fa !important;
+    background: #294e82 !important;
+    color: #bfdbfe !important;
     font-weight: 700 !important;
 }
 
 body.theme-dark tbody tr.selected td,
 body.theme-dark tbody tr.selected-service td {
-    background: #1e3a5f !important; /* Azul eléctrico sobrio para la fila activa */
-    color: #60a5fa !important; /* Letra en azul para modo oscuro */
+    background: #2c5892 !important;
+    color: #93c5fd !important;
 }
 
 body.theme-dark tbody tr.selected td .carpeta-nombre,

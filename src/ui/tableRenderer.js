@@ -13,6 +13,8 @@ import {
     SERVICIOS_NOMBRES,
     PAQUETES_INFO,
     ORDEN_SERVICIOS_CLINICOS,
+    REGEX_5_VM_EVENTO,
+    REGEX_6_OM_EVENTO,
 } from "../config/constants.js";
 import { normalizarTipoError, clasificarErrorResumen } from "./filterManager.js";
 
@@ -465,7 +467,7 @@ function renderPaqueteFilas(
     // Badge para 3.pdf (ADRES) si existe o si es Nueva EPS
     let badge3AdresHTML = "";
     const tiene3 = (r.listaArchivos || []).some(a => a.toLowerCase() === "3.pdf");
-    const esNuevaEps = r.convenio === "nueva-eps" || (document.getElementById("convenioSelect")?.value === "nueva-eps");
+    const esNuevaEps = r.convenio === "nueva-eps" || (document.getElementById("convenio")?.value === "nueva-eps");
     if (tiene3 || esNuevaEps) {
         const nombreArchivo3 = (r.listaArchivos || []).find(a => a.toLowerCase() === "3.pdf") || "3.pdf";
         const urlKey3 = Object.keys(r.fileUrls || {}).find(k => k.toLowerCase() === "3.pdf");
@@ -480,7 +482,14 @@ function renderPaqueteFilas(
         }
     }
 
-    const badgesPaqueteHTML = [badge2PaqHTML, badge3AdresHTML].filter(Boolean).join(" ") || "—";
+    // Badges complementarios de evento (5 VM y 6 OM con sus siglas):
+    // En FOMAG se muestran si existen; en Nueva EPS se muestran siempre (marcando si faltan).
+    const esSoloVmEvento = serviciosArray.length === 1 && serviciosArray[0] === "VM";
+    const badgesEventoCompHTML = r.tipoPaquete === "EVENTO"
+        ? renderBadgesEventoComplementarios(r, esNuevaEps, esSoloVmEvento)
+        : "";
+
+    const badgesPaqueteHTML = [badge2PaqHTML, badge3AdresHTML, badgesEventoCompHTML].filter(Boolean).join(" ") || "—";
 
     // 1. Fila de Encabezado del Lote con celda de Documento que abarca todas las filas (rowspan)
     const totalFilasLote = serviciosArray.length + 1;
@@ -526,6 +535,7 @@ function renderPaqueteFilas(
     const nombreLimpio = (r.carpetaNombre || carpeta)
         .replace(/\s*\([^)]*CPF\w*[^)]*\)/gi, "")
         .replace(/\s*\(CPF\w*\)/gi, "")
+        .replace(/\s*\(EVENTO\)/gi, "")
         .trim();
 
     const esFilaEventoEnTabla = paqueteCodigo === "EVENTO" || (r.datosMatriz && !r.datosMatriz.paqueteRaw && r.datosMatriz.esFacturarEvento) || (r.datosMatriz?.esFacturarEvento && !r.datosMatriz?.paquete);
@@ -742,6 +752,46 @@ function renderPaqueteFilas(
 /**
  * Renderiza filas de evento FOMAG - una fila por servicio detectado
  */
+/**
+ * Renderiza los badges de 5 VM y 6 OM con sus siglas para eventos.
+ * En FOMAG se muestran si existen; en Nueva EPS se muestran siempre (marcando si faltan).
+ */
+function renderBadgesEventoComplementarios(r, esNuevaEps, esSoloVmEvento) {
+    if (esSoloVmEvento) return "";
+    const items = [
+        {
+            regex: REGEX_5_VM_EVENTO,
+            siglaFaltante: "5 VM",
+            tituloFaltante: "Falta 5 vm.pdf (o 5 VM con horas)",
+        },
+        {
+            regex: REGEX_6_OM_EVENTO,
+            siglaFaltante: "6 OM",
+            tituloFaltante: "Falta 6 om.pdf (o 6 OM/VM con horas)",
+        },
+    ];
+
+    return items
+        .map((item) => {
+            const archivo = (r.listaArchivos || []).find((a) => item.regex.test(a));
+            if (archivo) {
+                const sigla = archivo.replace(/\.pdf$/i, "").toUpperCase();
+                const urlKey = Object.keys(r.fileUrls || {}).find((k) => k.toLowerCase() === archivo.toLowerCase());
+                const url = urlKey ? r.fileUrls[urlKey] : null;
+                if (url) {
+                    return `<a href="#" onclick="abrirPDFModal('${url}', '${archivo}', this); return false;" class="archivo-link ok" title="Abrir ${archivo}">${sigla} ✔</a>`;
+                }
+                return `<span class="archivo-link ok" title="${archivo}">${sigla} ✔</span>`;
+            }
+            if (esNuevaEps) {
+                return `<span class="archivo-link missing" title="${item.tituloFaltante}">${item.siglaFaltante} ✗</span>`;
+            }
+            return "";
+        })
+        .filter(Boolean)
+        .join(" ");
+}
+
 function renderEventoFomagFilas(tablaBody, carpeta, r, mostrarExitos = false) {
     const grupoClase = obtenerGrupoClase(carpeta);
 
@@ -829,7 +879,7 @@ function renderEventoFomagFilas(tablaBody, carpeta, r, mostrarExitos = false) {
 
         let archivosParaMostrar = [...archivosServicio];
 
-        const archivosHTML = archivosParaMostrar
+        let archivosHTML = archivosParaMostrar
             .map((archivo) => {
                 const urlKey = Object.keys(r.fileUrls).find(
                     (k) => k.toLowerCase() === archivo.toLowerCase()
@@ -841,6 +891,15 @@ function renderEventoFomagFilas(tablaBody, carpeta, r, mostrarExitos = false) {
                 return `<span class="archivo-link">${archivo}</span>`;
             })
             .join(" ");
+
+        if (index === 0) {
+            const esNuevaEpsEv = r.convenio === "nueva-eps";
+            const esSoloVmEv = serviciosArray.length === 1 && serviciosArray[0] === "VM";
+            const compBadges = renderBadgesEventoComplementarios(r, esNuevaEpsEv, esSoloVmEv);
+            if (compBadges) {
+                archivosHTML = archivosHTML ? `${archivosHTML}<div style="margin-top:4px;">${compBadges}</div>` : compBadges;
+            }
+        }
 
         // Cantidad de autorizaciones del servicio
         const cantAuto = r.numerosPorServicio?.[servicio] || r.numeroAutorizaciones || 0;

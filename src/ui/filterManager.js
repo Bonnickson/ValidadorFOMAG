@@ -98,7 +98,7 @@ export function clasificarErrorResumen(error) {
 /**
  * Actualiza la barra de progreso
  */
-export function actualizarProgreso(actual, total, carpeta = "", archivo = "", elements = {}) {
+export function actualizarProgreso(actual, total, carpeta = "", archivo = "", elements = {}, detalleAccion = "") {
     const { progresoFill, progresoPorcentaje, progresoTexto, progresoDetalle } = elements;
     const porcentaje = Math.round((actual / total) * 100);
 
@@ -112,7 +112,14 @@ export function actualizarProgreso(actual, total, carpeta = "", archivo = "", el
             if (archivo) {
                 detalleTexto += ` → 📄 ${archivo}`;
             }
-            progresoDetalle.textContent = detalleTexto;
+            if (detalleAccion) {
+                const spanAccion = document.createElement("span");
+                spanAccion.className = "progreso-accion";
+                spanAccion.textContent = ` · ${detalleAccion}`;
+                progresoDetalle.replaceChildren(document.createTextNode(detalleTexto), spanAccion);
+            } else {
+                progresoDetalle.textContent = detalleTexto;
+            }
         } else {
             progresoDetalle.textContent = "";
         }

@@ -2,6 +2,8 @@ import * as pdfjsLib from "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379
 import {
     ALLOWED_TYPES,
     PDF_WORKER_URL,
+    REGEX_5_VM_EVENTO,
+    REGEX_6_OM_EVENTO,
 } from "./config/constants.js";
 import {
     validarPDF,
@@ -171,8 +173,137 @@ function actualizarBadgePeriodoUI() {
     }
 }
 
-// Ceder ejecución al hilo principal para mantener la UI responsiva
-const cederHiloPrincipal = () => new Promise((resolve) => setTimeout(resolve, 0));
+// Worker ligero para programar callbacks sin throttling cuando la pestaña está oculta
+let _bgTimerWorker = null;
+let _bgTimerCallbacks = new Map();
+let _bgTimerSeq = 1;
+
+function programarEnSegundoPlano(callback, delayMs = 0) {
+    if (typeof Worker !== "undefined" && typeof Blob !== "undefined") {
+        try {
+            if (!_bgTimerWorker) {
+                const code = "self.onmessage=function(e){setTimeout(function(){self.postMessage(e.data.id);},e.data.delay||0);};";
+                const blobUrl = URL.createObjectURL(new Blob([code], { type: "application/javascript" }));
+                _bgTimerWorker = new Worker(blobUrl);
+                URL.revokeObjectURL(blobUrl);
+                _bgTimerWorker.onmessage = (e) => {
+                    const cb = _bgTimerCallbacks.get(e.data);
+                    if (cb) {
+                        _bgTimerCallbacks.delete(e.data);
+                        cb();
+                    }
+                };
+            }
+            const id = _bgTimerSeq++;
+            _bgTimerCallbacks.set(id, callback);
+            _bgTimerWorker.postMessage({ id, delay: delayMs });
+            return id;
+        } catch (_) {
+            // Si el entorno bloquea Workers por Blob/CSP, usar MessageChannel abajo
+        }
+    }
+    if (typeof MessageChannel !== "undefined") {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+            channel.port1.close();
+            channel.port2.close();
+            callback();
+        };
+        channel.port2.postMessage(null);
+        return -1;
+    }
+    return setTimeout(callback, delayMs);
+}
+
+// Ceder ejecución al hilo principal sin sufrir el throttling de setTimeout en segundo plano
+const cederHiloPrincipal = () => new Promise((resolve) => programarEnSegundoPlano(resolve, 0));
+
+// Mantiene el proceso de la pestaña con prioridad activa en Chrome/Edge mientras procesa
+function iniciarKeepAliveAudio() {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return () => {};
+        const ctx = new AudioCtx();
+        if (ctx.state === "suspended") {
+            ctx.resume().catch(() => {});
+        }
+        const buffer = ctx.createBuffer(1, 1, 22050);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+        source.connect(ctx.destination);
+        source.start(0);
+        return () => {
+            try { source.stop(); } catch (_) {}
+            try { ctx.close(); } catch (_) {}
+        };
+    } catch (_) {
+        return () => {};
+    }
+}
+
+let _validacionesActivas = 0;
+let _nativeRAF = null;
+let _nativeCancelRAF = null;
+
+function activarBypassRAFEnSegundoPlano() {
+    _validacionesActivas++;
+    if (_validacionesActivas !== 1 || typeof window === "undefined" || !window.requestAnimationFrame) {
+        return;
+    }
+    _nativeRAF = window.requestAnimationFrame.bind(window);
+    _nativeCancelRAF = window.cancelAnimationFrame?.bind(window);
+    const cancelados = new Set();
+
+    window.requestAnimationFrame = (cb) => {
+        if (!document.hidden) {
+            return _nativeRAF(cb);
+        }
+        // En pestaña oculta/minimizada, rAF nativo se congela y bloquea pdf.js page.render;
+        // lo resolvemos vía Web Worker para que no se detenga el OCR ni la validación.
+        const fakeId = programarEnSegundoPlano(() => {
+            if (!cancelados.has(fakeId)) {
+                cb(performance.now());
+            } else {
+                cancelados.delete(fakeId);
+            }
+        }, 16);
+        return fakeId;
+    };
+
+    if (_nativeCancelRAF) {
+        window.cancelAnimationFrame = (id) => {
+            cancelados.add(id);
+            _bgTimerCallbacks.delete(id);
+            try { _nativeCancelRAF(id); } catch (_) {}
+        };
+    }
+}
+
+function desactivarBypassRAFEnSegundoPlano() {
+    _validacionesActivas = Math.max(0, _validacionesActivas - 1);
+    if (_validacionesActivas === 0 && _nativeRAF) {
+        window.requestAnimationFrame = _nativeRAF;
+        if (_nativeCancelRAF) window.cancelAnimationFrame = _nativeCancelRAF;
+        _nativeRAF = null;
+        _nativeCancelRAF = null;
+    }
+}
+
+// Evita que el navegador congele o suspenda la pestaña mientras hay una validación en curso
+async function ejecutarSinCongelamiento(tarea) {
+    activarBypassRAFEnSegundoPlano();
+    const detenerAudio = iniciarKeepAliveAudio();
+    try {
+        if (typeof navigator !== "undefined" && navigator.locks?.request) {
+            return await navigator.locks.request("validador-fomag-procesamiento", tarea);
+        }
+        return await tarea();
+    } finally {
+        detenerAudio();
+        desactivarBypassRAFEnSegundoPlano();
+    }
+}
 
 /**
  * Selección de carpetas y filas en la tabla
@@ -247,12 +378,13 @@ function limpiarResultados(limpiarInput = false) {
         input.value = "";
     }
 
-    // Resetear también la matriz cargada si se limpia todo
+    // Resetear también la matriz cargada y el periodo si se limpia todo
     if (limpiarInput) {
         datosMatrizGlobal = null;
         rawRowsMatrizActual = null;
         columnasOmitidasMatriz = new Set(["GERIATRIA"]);
         registrosOmitidosMatriz = new Set();
+        appState.periodoPermitido = { desde: "", hasta: "" };
         if (inputMatriz) inputMatriz.value = "";
         if (matrizInfoBadge) matrizInfoBadge.classList.add("oculto");
         if (matrixDropzoneTitle) matrixDropzoneTitle.textContent = "Adjuntar Matriz";
@@ -260,7 +392,15 @@ function limpiarResultados(limpiarInput = false) {
         if (matrizNombreArchivo) matrizNombreArchivo.textContent = "";
         if (matrizStatsTexto) matrizStatsTexto.textContent = "0 pacientes cargados";
         if (seccionSoportes) seccionSoportes.classList.add("oculto");
+        if (periodoSidebarCard) periodoSidebarCard.classList.add("oculto");
+        if (periodoSidebarTexto) periodoSidebarTexto.textContent = "Todos los periodos";
     }
+
+    // Resetear contadores del ribbon superior
+    ["statTotal", "statExito", "statAlertas", "statErrores"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = "0";
+    });
 
     reiniciarFiltros(domElements, appState, false);
     todosLosResultados = {};
@@ -387,13 +527,13 @@ async function procesarValidacionEvento(
                 nombres.some((n) => /^2\s+vm\.pdf$/i.test(n));
 
             if (!esMedicinaGeneral) {
-                const tiene6Om = nombres.some((n) => n.toLowerCase() === "6 om.pdf");
-                const tiene5Vm = nombres.some((n) => n.toLowerCase() === "5 vm.pdf");
+                const tiene6Om = nombres.some((n) => REGEX_6_OM_EVENTO.test(n));
+                const tiene5Vm = nombres.some((n) => REGEX_5_VM_EVENTO.test(n));
                 if (!tiene6Om) {
-                    resultados[carpeta].errores.push("Falta 6 om.pdf");
+                    resultados[carpeta].errores.push("Falta 6 om.pdf (o 6 OM/VM con horas)");
                 }
                 if (!tiene5Vm) {
-                    resultados[carpeta].errores.push("Falta 5 vm.pdf");
+                    resultados[carpeta].errores.push("Falta 5 vm.pdf (o 5 VM con horas)");
                 }
             }
         }
@@ -579,6 +719,7 @@ async function procesarValidacionEvento(
  * Orquesta el procesamiento de archivos agrupados
  */
 async function procesarLoteArchivos(archivosLista) {
+    return ejecutarSinCongelamiento(async () => {
     try {
         reiniciarFiltros(domElements, appState, false);
         tablaBody.innerHTML = "";
@@ -664,7 +805,9 @@ async function procesarLoteArchivos(archivosLista) {
                     }
                 }
                 if (datosMatrizPaciente) {
-                    const paqAsoc = datosMatrizPaciente.paquete || paqueteParaCarpeta || "SIN_PAQUETE";
+                    const paqAsoc = infoCarpeta.tipoPaquete === "EVENTO"
+                        ? "EVENTO"
+                        : (datosMatrizPaciente.paquete || paqueteParaCarpeta || "SIN_PAQUETE");
                     documentosProcesadosSet.add(`${claveBusquedaMatriz}_${paqAsoc}`);
                     documentosProcesadosSet.add(`${nroDocumento}_${paqAsoc}`);
 
@@ -752,13 +895,14 @@ async function procesarLoteArchivos(archivosLista) {
                             Boolean(mostrarExitosCheckbox?.checked)
                         ),
                     convenio,
-                    (nombreArchivo) => {
+                    (nombreArchivo, detalleAccion = "") => {
                         actualizarProgreso(
                             carpetasProcesadas + 1,
                             totalCarpetas,
                             carpeta,
                             nombreArchivo,
-                            domElements
+                            domElements,
+                            detalleAccion
                         );
                     },
                     appState.periodoPermitido
@@ -796,11 +940,6 @@ async function procesarLoteArchivos(archivosLista) {
             const virtualesRegistradas = new Set();
 
             for (const pac of listaPacientes) {
-                // Omitir si es un paciente que factura por evento y no tiene paquete
-                if (pac.esFacturarEvento && !pac.paquete) {
-                    continue;
-                }
-
                 const doc = pac.documento;
                 if (!doc) continue;
 
@@ -811,41 +950,55 @@ async function procesarLoteArchivos(archivosLista) {
                     continue;
                 }
 
-                const paqueteAsignado = pac.paquete || "SIN_PAQUETE";
-                const claveDocPaq = `${doc}_${paqueteAsignado}`;
+                // Determinar qué validaciones independientes le corresponden según la matriz:
+                // 1) Paquete (si tiene código de paquete distinto de EVENTO)
+                // 2) Evento (solo si tiene dato en alguna de las columnas Eve. correspondientes)
+                const tiposEsperados = [];
+                if (pac.paquete && pac.paquete !== "EVENTO") {
+                    tiposEsperados.push(pac.paquete);
+                }
+                if (pac.tieneDatosEvento) {
+                    tiposEsperados.push("EVENTO");
+                }
+                if (tiposEsperados.length === 0 && !pac.esFacturarEvento) {
+                    tiposEsperados.push("SIN_PAQUETE");
+                }
 
-                // Si no se procesó este documento con este paquete específico
-                if (!documentosProcesadosSet.has(claveDocPaq)) {
-                    let carpetaVirtual = `${doc}`;
-                    if (paqueteAsignado && paqueteAsignado !== "SIN_PAQUETE") {
-                        carpetaVirtual = `${doc} (${paqueteAsignado})`;
+                for (const paqueteAsignado of tiposEsperados) {
+                    const claveDocPaq = `${doc}_${paqueteAsignado}`;
+
+                    if (!documentosProcesadosSet.has(claveDocPaq)) {
+                        let carpetaVirtual = `${doc}`;
+                        if (paqueteAsignado && paqueteAsignado !== "SIN_PAQUETE") {
+                            carpetaVirtual = `${doc} (${paqueteAsignado})`;
+                        }
+                        if (virtualesRegistradas.has(carpetaVirtual) || resultados[carpetaVirtual]) {
+                            carpetaVirtual = `${carpetaVirtual} [Fila ${pac.filaExcel}]`;
+                        }
+                        virtualesRegistradas.add(carpetaVirtual);
+
+                        resultados[carpetaVirtual] = inicializarResultado(
+                            "paquete",
+                            paqueteAsignado,
+                            convenio
+                        );
+                        resultados[carpetaVirtual].nroDocumento = doc;
+                        resultados[carpetaVirtual].tipo = paqueteAsignado;
+                        resultados[carpetaVirtual].tipoPaquete = paqueteAsignado;
+                        resultados[carpetaVirtual].datosMatriz = pac;
+                        resultados[carpetaVirtual].columnasOmitidasMatriz = Array.from(columnasOmitidasMatriz);
+                        resultados[carpetaVirtual].esDesdeMatriz = true;
+                        resultados[carpetaVirtual].servicios.add("General");
+
+                        const mensajeError = paqueteAsignado === "SIN_PAQUETE"
+                            ? `No se encontró carpeta de soportes y el paciente ${doc} no tiene paquete asignado en la matriz.`
+                            : `No se encontró carpeta de soportes PDF (${paqueteAsignado}) para el documento ${doc} programado en la matriz.`;
+
+                        resultados[carpetaVirtual].erroresPorServicio["General"] = [mensajeError];
+
+                        createPlaceholderRow(tablaBody, carpetaVirtual, "paquete", paqueteAsignado);
+                        updateRow(tablaBody, carpetaVirtual, resultados[carpetaVirtual], Boolean(mostrarExitosCheckbox?.checked));
                     }
-                    if (virtualesRegistradas.has(carpetaVirtual) || resultados[carpetaVirtual]) {
-                        carpetaVirtual = `${carpetaVirtual} [Fila ${pac.filaExcel}]`;
-                    }
-                    virtualesRegistradas.add(carpetaVirtual);
-
-                    resultados[carpetaVirtual] = inicializarResultado(
-                        "paquete",
-                        paqueteAsignado,
-                        convenio
-                    );
-                    resultados[carpetaVirtual].nroDocumento = doc;
-                    resultados[carpetaVirtual].tipo = paqueteAsignado;
-                    resultados[carpetaVirtual].tipoPaquete = paqueteAsignado;
-                    resultados[carpetaVirtual].datosMatriz = pac;
-                    resultados[carpetaVirtual].columnasOmitidasMatriz = Array.from(columnasOmitidasMatriz);
-                    resultados[carpetaVirtual].esDesdeMatriz = true;
-                    resultados[carpetaVirtual].servicios.add("General");
-                    
-                    const mensajeError = !pac.paquete
-                        ? `No se encontró carpeta de soportes y el paciente ${doc} no tiene paquete asignado en la matriz.`
-                        : `No se encontró carpeta de soportes PDF para el documento ${doc} programado en la matriz.`;
-
-                    resultados[carpetaVirtual].erroresPorServicio["General"] = [mensajeError];
-
-                    createPlaceholderRow(tablaBody, carpetaVirtual, "paquete", paqueteAsignado);
-                    updateRow(tablaBody, carpetaVirtual, resultados[carpetaVirtual], Boolean(mostrarExitosCheckbox?.checked));
                 }
             }
         }
@@ -908,6 +1061,7 @@ async function procesarLoteArchivos(archivosLista) {
         estado.classList.remove("oculto");
         estado.textContent = `❌ Error: ${error.message}`;
     }
+    });
 }
 
 // ================= CONFIGURACIÓN DE EVENT LISTENERS =================
@@ -1344,7 +1498,15 @@ tipoPaqueteSelect.addEventListener("change", () => {
     );
     mostrarCondicionesPaquete(tipoPaqueteSelect, paqueteCondicionesContent);
 });
-convenioSelect.addEventListener("change", manejarCambioConfiguracion);
+convenioSelect.addEventListener("change", () => {
+    localStorage.setItem("fomag_convenio", convenioSelect.value);
+    const habiaMatriz = Boolean(datosMatrizGlobal || rawRowsMatrizActual);
+    limpiarResultados(true);
+    manejarCambioConfiguracion();
+    if (habiaMatriz) {
+        mostrarToastCopia("Convenio cambiado. Carga nuevamente la matriz para este convenio.");
+    }
+});
 
 // Event listeners de filtros y búsqueda
 if (buscarDocumentoInput) buscarDocumentoInput.addEventListener("input", () => aplicarFiltros(domElements, appState));
@@ -1473,12 +1635,32 @@ function initResumenResizer() {
 
 // Inicialización de la aplicación al cargar el DOM
 document.addEventListener("DOMContentLoaded", () => {
+    const convenioGuardado = localStorage.getItem("fomag_convenio");
+    if (
+        convenioSelect &&
+        convenioGuardado &&
+        Array.from(convenioSelect.options).some((opt) => opt.value === convenioGuardado)
+    ) {
+        convenioSelect.value = convenioGuardado;
+    }
+
+    if (tipoValidacionSelect.value === "paquete" && convenioSelect?.value === "capital-salud") {
+        tipoValidacionSelect.value = "evento";
+    }
+
     const tipoValidacionInicial = tipoValidacionSelect.value;
     if (tipoValidacionInicial === "paquete") {
         paqueteOptionsDiv.classList.remove("oculto");
     } else {
         paqueteOptionsDiv.classList.add("oculto");
     }
+    actualizarHeadersTabla(
+        tabla,
+        tablaHeader,
+        tipoValidacionInicial,
+        tipoPaqueteSelect.value,
+        convenioSelect?.value || "fomag"
+    );
     mostrarCondicionesPaquete(tipoPaqueteSelect, paqueteCondicionesContent);
     inicializarControlesPDF();
     initResumenResizer();

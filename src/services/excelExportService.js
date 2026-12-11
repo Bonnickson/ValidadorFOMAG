@@ -483,7 +483,7 @@ export function exportarFomagEvento(resultados) {
             const range = XLSX.utils.decode_range(ws["!ref"]);
             for (let R = range.s.r; R <= range.e.r; ++R) {
                 for (let C = range.s.c; C <= range.e.c; ++C) {
-                    const cellRef = XLSX.utils.encode_cell({ r, c: C, r: R });
+                    const cellRef = XLSX.utils.encode_cell({ c: C, r: R });
                     if (!ws[cellRef]) ws[cellRef] = { t: "s", v: "" };
 
                     if (R === 0) {

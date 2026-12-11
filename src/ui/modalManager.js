@@ -1913,6 +1913,7 @@ export function mostrarModalPrevalidacionMatriz(matrizData, registrosOmitidosSet
         const nombresEventoCompleto = {
             VM: "Valoración medicina general",
             VMRJ: "Visita médica riesgo jurídico",
+            VENF: "Visita enfermera profesional",
             ENF6: "Turno enfermería 6 horas",
             ENF8: "Turno enfermería 8 horas",
             ENF12: "Turno enfermería 12 horas",

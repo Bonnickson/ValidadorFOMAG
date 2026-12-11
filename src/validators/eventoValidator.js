@@ -4,6 +4,8 @@ import {
     DEBUG,
     obtenerTextoServicioFomag,
     REGEX_SERVICIO_ARCHIVO,
+    REGEX_5_VM_EVENTO,
+    REGEX_6_OM_EVENTO,
 } from "../config/constants.js";
 import {
     normalizeForSearch,
@@ -12,6 +14,7 @@ import {
     extraerCantidadAutorizacion,
     estaFechaEnPeriodo,
     formatearPeriodoLegible,
+    contieneDocumento,
 } from "../utils/textUtils.js";
 import {
     extraerTextoPDF,
@@ -55,8 +58,10 @@ export function validarArchivosPermitidosEvento(
         const esServicio =
             (convenio === "fomag" || convenio === "nueva-eps") && patronServicio.test(nombreLower);
         const esPaq = (convenio === "fomag" || convenio === "nueva-eps") && es2Paq(archivo.name);
-        const es6OmNuevaEps = convenio === "nueva-eps" && nombreLower === "6 om.pdf";
-        if (!esGenerico && !esServicio && !esPaq && !es6OmNuevaEps) {
+        const esSoporteVmOmEvento =
+            (convenio === "fomag" || convenio === "nueva-eps") &&
+            (REGEX_5_VM_EVENTO.test(nombreLower) || REGEX_6_OM_EVENTO.test(nombreLower));
+        if (!esGenerico && !esServicio && !esPaq && !esSoporteVmOmEvento) {
             archivosNoPermitidos.push(archivo.name);
         }
     }
@@ -128,9 +133,9 @@ export async function validarPDF(
 
         // Helper para reintentar con OCR si aún no se ha ejecutado o si se requiere escanear más páginas
         let paginasOcrProcesadas = 0;
-        const asegurarOCR = async (terminoBuscado = "", maxPags = 2, requerirFecha = false) => {
+        const asegurarOCR = async (terminoBuscado = "", maxPags = 2, requerirFecha = false, detenerAlEncontrar = true) => {
             if (paginasOcrProcesadas < maxPags) {
-                const textoOCR = await extraerTextoOCRDePDF(pdf, maxPags, terminoBuscado, requerirFecha);
+                const textoOCR = await extraerTextoOCRDePDF(pdf, maxPags, terminoBuscado, requerirFecha, detenerAlEncontrar);
                 paginasOcrProcesadas = Math.max(paginasOcrProcesadas, maxPags);
                 if (textoOCR && textoOCR.trim().length > 0) {
                     texto = (texto + " " + textoOCR).trim();
@@ -141,11 +146,10 @@ export async function validarPDF(
         };
 
         // Si el archivo es de evoluciones (5.pdf) y no se detectaron fechas digitales o su texto está corrupto (Type 3),
-        // activar OCR de inmediato sobre las primeras páginas para rescatar las fechas clínicas
+        // activar OCR sobre todas las páginas para rescatar todas las fechas clínicas
         const numArchivoInicial = file.name.match(/^(\d+) /)?.[1];
         if (numArchivoInicial === "5" && (fechas.length === 0 || tieneTextoCorrupto(texto))) {
-            const pagsEscanear = Math.min(pdf.numPages, 4);
-            await asegurarOCR(nroDocumento, pagsEscanear, true);
+            await asegurarOCR(nroDocumento, pdf.numPages, true, false);
         }
 
         resultados[carpeta].fechas.push(...fechas);
@@ -266,11 +270,11 @@ export async function validarPDF(
         })();
 
         if (debeValidarNumero) {
-            if (!textoPlanoNorm.includes(nroDocumento)) {
-                await asegurarOCR();
+            if (!contieneDocumento(textoPlanoNorm, nroDocumento)) {
+                await asegurarOCR(nroDocumento, Math.min(pdf.numPages, 4));
             }
 
-            if (!textoPlanoNorm.includes(nroDocumento)) {
+            if (!contieneDocumento(textoPlanoNorm, nroDocumento)) {
                 // Error: va a erroresPorServicio si es FOMAG o Nueva EPS con servicio, sino a errores generales
                 if (servicioUpper && (convenio === "fomag" || convenio === "nueva-eps")) {
                     resultados[carpeta].erroresPorServicio[servicioUpper].push(

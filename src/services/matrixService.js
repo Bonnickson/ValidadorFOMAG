@@ -102,7 +102,7 @@ function detectarColumnasMatriz(rawRows) {
                     if (colEvento.VMRJ === -1) colEvento.VMRJ = idx;
                 } else if (h.includes("medica general") || h.includes("medicina general") || h.includes("general 2") || (h.includes("medica") && !h.includes("especial"))) {
                     if (colEvento.VM === -1) colEvento.VM = idx;
-                } else if (h.includes("enfermeria profesional") || h.includes("profesional 3")) {
+                } else if (h.includes("enfermeria profesional") || h.includes("enfermera profesional") || h.includes("profesional 3")) {
                     if (colEvento.VENF === -1) colEvento.VENF = idx;
                 } else if (h.includes("nutricion")) {
                     if (colEvento.NUT === -1) colEvento.NUT = idx;
@@ -553,33 +553,7 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
             conteoPorPaquete["EVENTO"] = (conteoPorPaquete["EVENTO"] || 0) + 1;
         }
 
-        const esFilaSoloEvento = paquete === "EVENTO" || (!paqueteRaw && esFacturarEventoSi);
-
-        // Parsear servicios
-        const geriatria = parseCantidad(fila[5]); // Col F: Geriatría
-        const vm = omitidas.has("VM") ? 0 : parseCantidad(fila[columnasDetectadas.VM]);
-        const venf = omitidas.has("VENF") ? 0 : parseCantidad(fila[columnasDetectadas.ENF_PROF]); // Col H: Paq. Enfermería Profesional (VENF)
-        const enf = omitidas.has("ENF") ? 0 : parseCantidad(fila[columnasDetectadas.ENF_AUX]);   // Col I: Paq. Aux Enfermeria (ENF)
-
-        const tf = omitidas.has("TF") ? 0 : parseCantidad(fila[columnasDetectadas.TF]);
-        const tr = omitidas.has("TR") ? 0 : parseCantidad(fila[columnasDetectadas.TR]);
-        const trs = omitidas.has("TRS") ? 0 : parseCantidad(fila[columnasDetectadas.TRS]);
-        const fon = omitidas.has("FON") ? 0 : parseCantidad(fila[columnasDetectadas.FON]);
-        const to = omitidas.has("TO") ? 0 : parseCantidad(fila[columnasDetectadas.TO]);
-        const nut = omitidas.has("NUT") ? 0 : parseCantidad(fila[columnasDetectadas.NUT]);
-        const ts = omitidas.has("TS") ? 0 : parseCantidad(fila[columnasDetectadas.TS]);
-        const psi = omitidas.has("PSI") ? 0 : parseCantidad(fila[columnasDetectadas.PSI]);
-
-        // Parsear datos de paquete diario y aplicación de medicamento (APL)
-        const cantPaqDiario = (omitidas.has("CANT_PAQ_DIARIO") || columnasDetectadas.CANT_PAQ_DIARIO === -1)
-            ? 0
-            : parseCantidad(fila[columnasDetectadas.CANT_PAQ_DIARIO]);
-        const apl1 = (omitidas.has("APL_1") || columnasDetectadas.APL_1_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_1_DOSIS]);
-        const apl2 = (omitidas.has("APL_2") || columnasDetectadas.APL_2_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_2_DOSIS]);
-        const apl3 = (omitidas.has("APL_3") || columnasDetectadas.APL_3_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_3_DOSIS]);
-        const apl4 = (omitidas.has("APL_4") || columnasDetectadas.APL_4_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_4_DOSIS]);
-
-        // Parsear columnas de evento
+        // Parsear columnas de evento primero para determinar si realmente tiene evento programado
         const evCols = columnasDetectadas.EVENTO_COLS || {};
         const serviciosEvento = {
             VM: evCols.VM !== -1 ? parseCantidad(fila[evCols.VM]) : 0,
@@ -609,6 +583,38 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
             MED4: evCols.MED4 !== -1 ? parseCantidad(fila[evCols.MED4]) : 0,
             ESP: evCols.ESP !== -1 ? parseCantidad(fila[evCols.ESP]) : 0,
         };
+
+        const tieneDatosEvento = [
+            "VM", "VENF",
+            "ENF6", "ENF8", "ENF12", "ENF12N", "ENF24",
+            "CUID6", "CUID8", "CUID12", "CUID12N", "CUID24",
+        ].some((k) => (serviciosEvento[k] || 0) > 0);
+
+        const esFilaSoloEvento = paquete === "EVENTO" || (!paqueteRaw && tieneDatosEvento);
+
+        // Parsear servicios
+        const geriatria = parseCantidad(fila[5]); // Col F: Geriatría
+        const vm = omitidas.has("VM") ? 0 : parseCantidad(fila[columnasDetectadas.VM]);
+        const venf = omitidas.has("VENF") ? 0 : parseCantidad(fila[columnasDetectadas.ENF_PROF]); // Col H: Paq. Enfermería Profesional (VENF)
+        const enf = omitidas.has("ENF") ? 0 : parseCantidad(fila[columnasDetectadas.ENF_AUX]);   // Col I: Paq. Aux Enfermeria (ENF)
+
+        const tf = omitidas.has("TF") ? 0 : parseCantidad(fila[columnasDetectadas.TF]);
+        const tr = omitidas.has("TR") ? 0 : parseCantidad(fila[columnasDetectadas.TR]);
+        const trs = omitidas.has("TRS") ? 0 : parseCantidad(fila[columnasDetectadas.TRS]);
+        const fon = omitidas.has("FON") ? 0 : parseCantidad(fila[columnasDetectadas.FON]);
+        const to = omitidas.has("TO") ? 0 : parseCantidad(fila[columnasDetectadas.TO]);
+        const nut = omitidas.has("NUT") ? 0 : parseCantidad(fila[columnasDetectadas.NUT]);
+        const ts = omitidas.has("TS") ? 0 : parseCantidad(fila[columnasDetectadas.TS]);
+        const psi = omitidas.has("PSI") ? 0 : parseCantidad(fila[columnasDetectadas.PSI]);
+
+        // Parsear datos de paquete diario y aplicación de medicamento (APL)
+        const cantPaqDiario = (omitidas.has("CANT_PAQ_DIARIO") || columnasDetectadas.CANT_PAQ_DIARIO === -1)
+            ? 0
+            : parseCantidad(fila[columnasDetectadas.CANT_PAQ_DIARIO]);
+        const apl1 = (omitidas.has("APL_1") || columnasDetectadas.APL_1_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_1_DOSIS]);
+        const apl2 = (omitidas.has("APL_2") || columnasDetectadas.APL_2_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_2_DOSIS]);
+        const apl3 = (omitidas.has("APL_3") || columnasDetectadas.APL_3_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_3_DOSIS]);
+        const apl4 = (omitidas.has("APL_4") || columnasDetectadas.APL_4_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_4_DOSIS]);
 
         // Capturar todas las celdas de la fila tal cual vienen en el Excel
         const headerRow1 = rawRows[1] || [];
@@ -897,7 +903,8 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
             paqueteRaw,
             paquete,
             facturarEventoRaw,
-            esFacturarEvento: esFacturarEventoSi,
+            esFacturarEvento: tieneDatosEvento,
+            tieneDatosEvento,
             geriatria,
             cantPaqDiario,
             aplDosis: {

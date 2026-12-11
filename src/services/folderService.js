@@ -16,6 +16,54 @@ export function extraerCodigoPaquete(nombreCarpeta) {
     return code.startsWith("CPF") || PAQUETES_SOPORTADOS.includes(code) ? code : null;
 }
 
+const PALABRAS_GENERICAS_CARPETA = new Set([
+    "PAQUETE",
+    "PAQUETES",
+    "EVENTO",
+    "EVENTOS",
+    "SOPORTE",
+    "SOPORTES",
+]);
+
+function esCarpetaGenerica(seg) {
+    const upper = String(seg || "").trim().toUpperCase();
+    return PALABRAS_GENERICAS_CARPETA.has(upper) || upper.startsWith("EVENTO ");
+}
+
+/**
+ * Obtiene el nombre del auditor/responsable desde los segmentos superiores de la ruta,
+ * excluyendo la carpeta de paquete/evento y carpetas genéricas de organización.
+ */
+function detectarAuditorSuperior(segmentosSuperiores, indiceExclusion = -1) {
+    if (!Array.isArray(segmentosSuperiores) || segmentosSuperiores.length === 0) {
+        return "";
+    }
+
+    // Prioridad 1: inmediatamente arriba del paquete/evento, sin llegar a la raíz cargada p[0]
+    if (indiceExclusion > 0) {
+        for (let i = indiceExclusion - 1; i >= 1; i--) {
+            const segTrim = segmentosSuperiores[i].trim();
+            if (!esCarpetaGenerica(segTrim)) {
+                return segTrim;
+            }
+        }
+    }
+
+    // Prioridad 2: cualquier segmento superior excluyendo p[0], indiceExclusion y genéricos
+    for (let i = 1; i < segmentosSuperiores.length; i++) {
+        if (i !== indiceExclusion && !esCarpetaGenerica(segmentosSuperiores[i])) {
+            return segmentosSuperiores[i].trim();
+        }
+    }
+
+    // Prioridad 3: si solo existía p[0] por encima, usarlo si no es el índice excluido ni genérico
+    if (indiceExclusion !== 0 && !esCarpetaGenerica(segmentosSuperiores[0])) {
+        return segmentosSuperiores[0].trim();
+    }
+
+    return "";
+}
+
 /**
  * Agrupa archivos detectando jerarquía de carpetas:
  * - 3+ niveles: [Raíz] / [Paquete] / [Paciente] / archivos.pdf
@@ -73,9 +121,13 @@ export function agruparArchivosInteligente(
             let indicePaquete = -1;
 
             // 0. Si alguna carpeta superior es EVENTO, clasificar como EVENTO directamente
-            const esCarpetaEvento = segmentosSuperiores.some(seg => seg.trim().toUpperCase() === "EVENTO" || seg.trim().toUpperCase().startsWith("EVENTO "));
-            if (esCarpetaEvento) {
+            const indiceEvento = segmentosSuperiores.findIndex((seg) => {
+                const upper = seg.trim().toUpperCase();
+                return upper === "EVENTO" || upper.startsWith("EVENTO ");
+            });
+            if (indiceEvento !== -1) {
                 paqueteDetectado = "EVENTO";
+                auditorDetectado = detectarAuditorSuperior(segmentosSuperiores, indiceEvento);
             } else {
                 // Buscar el código de paquete en cualquiera de los niveles superiores a la carpeta del paciente
                 for (let i = segmentosSuperiores.length - 1; i >= 0; i--) {
@@ -91,35 +143,7 @@ export function agruparArchivosInteligente(
                 // Si se detectó paquete en alguna carpeta superior, el auditor/responsable es el nivel superior más representativo
                 // (excluyendo la raíz cargada p[0] y términos genéricos de organización)
                 if (indicePaquete !== -1) {
-                    const palabrasGenericas = new Set(["PAQUETE", "PAQUETES", "EVENTO", "EVENTOS", "SOPORTE", "SOPORTES"]);
-                    
-                    // Prioridad 1: buscar inmediatamente arriba del paquete (o de la carpeta intermedia) hacia arriba, pero sin llegar a la raíz cargada (p[0])
-                    for (let i = indicePaquete - 1; i >= 1; i--) {
-                        const segTrim = segmentosSuperiores[i].trim();
-                        if (!palabrasGenericas.has(segTrim.toUpperCase())) {
-                            auditorDetectado = segTrim;
-                            break;
-                        }
-                    }
-
-                    // Prioridad 2: si no se encontró entre 1 e indicePaquete - 1, buscar entre los segmentos superiores excluyendo p[0] y genéricos
-                    if (!auditorDetectado) {
-                        for (let i = 1; i < segmentosSuperiores.length; i++) {
-                            if (i !== indicePaquete) {
-                                const segTrim = segmentosSuperiores[i].trim();
-                                if (!palabrasGenericas.has(segTrim.toUpperCase())) {
-                                    auditorDetectado = segTrim;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    // Prioridad 3: si solo existía p[0] por encima del paquete, usar p[0]
-                    if (!auditorDetectado && segmentosSuperiores.length > 0) {
-                        const segCandidato = segmentosSuperiores.find((seg, idx) => idx !== indicePaquete && !palabrasGenericas.has(seg.trim().toUpperCase()));
-                        auditorDetectado = segCandidato ? segCandidato.trim() : (segmentosSuperiores[0] !== segmentosSuperiores[indicePaquete] ? segmentosSuperiores[0] : "");
-                    }
+                    auditorDetectado = detectarAuditorSuperior(segmentosSuperiores, indicePaquete);
                 } else {
                     // Verificar si alguna carpeta intentó ser paquete pero con código inválido
                     for (const seg of segmentosSuperiores) {
@@ -131,34 +155,16 @@ export function agruparArchivosInteligente(
                         }
                     }
                     paqueteDetectado = fallbackSeguro;
-                    const palabrasGenericas = new Set(["PAQUETE", "PAQUETES", "EVENTO", "EVENTOS", "SOPORTE", "SOPORTES"]);
-                    
-                    // Buscar excluyendo la raíz p[0]
-                    for (let i = 1; i < segmentosSuperiores.length; i++) {
-                        const segTrim = segmentosSuperiores[i].trim();
-                        if (!palabrasGenericas.has(segTrim.toUpperCase())) {
-                            auditorDetectado = segTrim;
-                            break;
-                        }
-                    }
-                    if (!auditorDetectado && segmentosSuperiores.length > 0) {
-                        auditorDetectado = segmentosSuperiores[0];
-                    }
+                    auditorDetectado = detectarAuditorSuperior(segmentosSuperiores, -1);
                 }
             }
         } else {
-            const segmentosSuperiores = p.slice(0, p.length - 2);
-            const palabrasGenericas = new Set(["PAQUETE", "PAQUETES", "EVENTO", "EVENTOS", "SOPORTE", "SOPORTES"]);
-            for (let i = 1; i < segmentosSuperiores.length; i++) {
-                const segTrim = segmentosSuperiores[i].trim();
-                if (!palabrasGenericas.has(segTrim.toUpperCase())) {
-                    auditorDetectado = segTrim;
-                    break;
-                }
-            }
-            if (!auditorDetectado && segmentosSuperiores.length > 0) {
-                auditorDetectado = segmentosSuperiores[0];
-            }
+            const segmentosSuperiores = p.length >= 2 ? p.slice(0, p.length - 2) : [];
+            const indiceEvento = segmentosSuperiores.findIndex((seg) => {
+                const upper = seg.trim().toUpperCase();
+                return upper === "EVENTO" || upper.startsWith("EVENTO ");
+            });
+            auditorDetectado = detectarAuditorSuperior(segmentosSuperiores, indiceEvento);
         }
 
         if (!carpetasPorDir.has(dirPath)) {
