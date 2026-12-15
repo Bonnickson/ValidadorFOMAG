@@ -36,6 +36,7 @@ const REGLAS_ARCHIVO_5 = {
             "Registro De Evolución",
             "Historia Clínica",
             "Evolución Médica",
+            "REGISTROS ASISTENCIALES",
         ],
         igualarConFechas: true,
     },

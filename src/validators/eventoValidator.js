@@ -131,10 +131,14 @@ export async function validarPDF(
         // Extraer fechas digitales iniciales
         let fechas = extraerFechas(texto);
 
-        // Helper para reintentar con OCR si aún no se ha ejecutado o si se requiere escanear más páginas
+        // Helper para reintentar con OCR si aún no se ha ejecutado o si se requiere escanear más páginas / buscar un nuevo término
         let paginasOcrProcesadas = 0;
+        const terminosOcrBuscados = new Set();
         const asegurarOCR = async (terminoBuscado = "", maxPags = 2, requerirFecha = false, detenerAlEncontrar = true) => {
-            if (paginasOcrProcesadas < maxPags) {
+            const claveTerm = `${terminoBuscado || ""}|${requerirFecha ? 1 : 0}`;
+            const esTerminoNuevo = Boolean(terminoBuscado) && !terminosOcrBuscados.has(claveTerm);
+            if (paginasOcrProcesadas < maxPags || esTerminoNuevo) {
+                terminosOcrBuscados.add(claveTerm);
                 const textoOCR = await extraerTextoOCRDePDF(pdf, maxPags, terminoBuscado, requerirFecha, detenerAlEncontrar);
                 paginasOcrProcesadas = Math.max(paginasOcrProcesadas, maxPags);
                 if (textoOCR && textoOCR.trim().length > 0) {
@@ -190,7 +194,7 @@ export async function validarPDF(
                         resultados[carpeta].alertasPorServicio[servicioUpper] =
                             resultados[carpeta].alertasPorServicio[servicioUpper] || [];
                         resultados[carpeta].alertasPorServicio[servicioUpper].push(
-                            `5.pdf: Fechas duplicadas: ${duplicadas.join(", ")}`
+                            `${file.name}: Fechas duplicadas: ${duplicadas.join(", ")}`
                         );
                     }
 
@@ -203,7 +207,7 @@ export async function validarPDF(
                             ? ` (${fechasDesordenadas.join(", ")})`
                             : "";
                         resultados[carpeta].alertasPorServicio[servicioUpper].push(
-                            `5.pdf: Fechas no están en orden cronológico${detalleDesorden}`
+                            `${file.name}: Fechas no están en orden cronológico${detalleDesorden}`
                         );
                     }
                 }
@@ -221,7 +225,7 @@ export async function validarPDF(
                     resultados[carpeta].erroresPorServicio[servicioUpper] =
                         resultados[carpeta].erroresPorServicio[servicioUpper] || [];
                     resultados[carpeta].erroresPorServicio[servicioUpper].push(
-                        `5.pdf: Fuera del periodo permitido ${periodoTextoCorto} (${unicasFuera.join(", ")})`
+                        `${file.name}: Fuera del periodo permitido ${periodoTextoCorto} (${unicasFuera.join(", ")})`
                     );
                     if (resultados[carpeta].pdfs?.[file.name] !== undefined) {
                         resultados[carpeta].pdfs[file.name] = "❌";

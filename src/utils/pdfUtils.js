@@ -1,39 +1,41 @@
 import { REGEX_FECHA } from "../reglas.js";
-import { normalizeForSearch } from "./textUtils.js";
+import { normalizeForSearch, contieneCodigoPaquete } from "./textUtils.js";
 
-let tesseractWorkerPromise = null;
+const tesseractWorkerPromises = {};
 
 /**
- * Obtiene o inicializa el worker de Tesseract reutilizable
+ * Obtiene o inicializa un worker de Tesseract reutilizable por idioma ("spa" | "eng")
  */
-async function obtenerWorkerTesseract() {
+async function obtenerWorkerTesseract(lang = "spa") {
     if (typeof window === "undefined" || !window.Tesseract) {
         return null;
     }
-    if (!tesseractWorkerPromise) {
-        tesseractWorkerPromise = (async () => {
+    if (!tesseractWorkerPromises[lang]) {
+        tesseractWorkerPromises[lang] = (async () => {
             try {
                 const worker = await window.Tesseract.createWorker();
-                await worker.loadLanguage("spa");
-                await worker.initialize("spa");
+                await worker.loadLanguage(lang);
+                await worker.initialize(lang);
                 return worker;
             } catch (err) {
-                console.warn("[OCR] Error inicializando worker Tesseract:", err);
-                tesseractWorkerPromise = null;
+                console.warn(`[OCR] Error inicializando worker Tesseract (${lang}):`, err);
+                tesseractWorkerPromises[lang] = null;
                 return null;
             }
         })();
     }
-    return tesseractWorkerPromise;
+    return tesseractWorkerPromises[lang];
 }
 
 /**
- * Recorta los márgenes en blanco de un canvas dejando únicamente el área con contenido visible.
- * Si toda la imagen es blanca o el recorte no reduce tamaño, devuelve el canvas original.
+ * Detecta el bounding box del contenido no blanco en un canvas.
+ * Devuelve { sx, sy, ex, ey, cropW, cropH, hayContenido } en píxeles del canvas dado.
  */
-function recortarContenidoNoBlanco(canvas, margen = 24) {
+function detectarCajaContenido(canvas, margen = 12) {
     const { width, height } = canvas;
-    if (!width || !height) return canvas;
+    if (!width || !height) {
+        return { sx: 0, sy: 0, ex: width, ey: height, cropW: width, cropH: height, hayContenido: false };
+    }
 
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const imgData = ctx.getImageData(0, 0, width, height).data;
@@ -43,13 +45,13 @@ function recortarContenidoNoBlanco(canvas, margen = 24) {
     let maxX = -1;
     let maxY = -1;
 
-    // Muestreo de a 2px para detectar rápidamente el bounding box del contenido
-    const step = 2;
+    // En canvases pequeños (detección rápida a escala 1) muestreamos píxel a píxel para no perder texto fino
+    const step = width > 1200 ? 2 : 1;
     for (let y = 0; y < height; y += step) {
         const rowOffset = y * width * 4;
         for (let x = 0; x < width; x += step) {
             const idx = rowOffset + x * 4;
-            if (imgData[idx] < 242 || imgData[idx + 1] < 242 || imgData[idx + 2] < 242) {
+            if (imgData[idx] < 245 || imgData[idx + 1] < 245 || imgData[idx + 2] < 245) {
                 if (x < minX) minX = x;
                 if (x > maxX) maxX = x;
                 if (y < minY) minY = y;
@@ -59,37 +61,23 @@ function recortarContenidoNoBlanco(canvas, margen = 24) {
     }
 
     if (maxX <= minX || maxY <= minY) {
-        return canvas;
+        return { sx: 0, sy: 0, ex: width, ey: height, cropW: width, cropH: height, hayContenido: false };
     }
 
     const sx = Math.max(0, minX - margen);
     const sy = Math.max(0, minY - margen);
     const ex = Math.min(width, maxX + margen + step);
     const ey = Math.min(height, maxY + margen + step);
-    const cropW = ex - sx;
-    const cropH = ey - sy;
-
-    // Si prácticamente ocupa toda la hoja, no hace falta copiar
-    if (cropW >= width * 0.95 && cropH >= height * 0.95) {
-        return canvas;
-    }
-
-    const cropped = document.createElement("canvas");
-    cropped.width = cropW;
-    cropped.height = cropH;
-    const cctx = cropped.getContext("2d");
-    cctx.fillStyle = "#ffffff";
-    cctx.fillRect(0, 0, cropW, cropH);
-    cctx.drawImage(canvas, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
-    return cropped;
+    return { sx, sy, ex, ey, cropW: ex - sx, cropH: ey - sy, hayContenido: true };
 }
 
 /**
  * Mejora el contraste de un canvas para OCR:
- * - Convierte a blanco puro fondos grises claros y marcas de agua (luminancia > 200).
- * - Refuerza trazos oscuros para mejorar la lectura de dígitos pequeños en capturas o escaneos.
+ * - En modo suave (capturas pequeñas/UI): aplica estiramiento lineal de contraste (50..235 -> 0..255)
+ *   sin sharpening para preservar la geometría de letras y dígitos pequeños anti-aliased.
+ * - En modo estándar (páginas completas/escaneos): elimina fondos claros y marcas de agua.
  */
-function mejorarContrasteParaOCR(canvas) {
+function mejorarContrasteParaOCR(canvas, { suave = false } = {}) {
     const { width, height } = canvas;
     if (!width || !height) return;
 
@@ -97,13 +85,25 @@ function mejorarContrasteParaOCR(canvas) {
     const img = ctx.getImageData(0, 0, width, height);
     const data = img.data;
 
+    if (suave) {
+        for (let i = 0; i < data.length; i += 4) {
+            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            const v = lum >= 235 ? 255 : lum <= 50 ? 0 : Math.round(((lum - 50) / 185) * 255);
+            data[i] = v;
+            data[i + 1] = v;
+            data[i + 2] = v;
+        }
+        ctx.putImageData(img, 0, 0);
+        return;
+    }
+
     for (let i = 0; i < data.length; i += 4) {
         const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-        if (lum > 200) {
+        if (lum > 218) {
             data[i] = 255;
             data[i + 1] = 255;
             data[i + 2] = 255;
-        } else if (lum < 155) {
+        } else if (lum < 160) {
             const v = Math.max(0, Math.round(lum * 0.45));
             data[i] = v;
             data[i + 1] = v;
@@ -120,57 +120,248 @@ function mejorarContrasteParaOCR(canvas) {
 }
 
 /**
- * Ejecuta OCR sobre una página de PDF.js renderizándola a un canvas
+ * Binariza un canvas en escala de grises a blanco/negro puro para rescatar
+ * códigos o dígitos diminutos en tablas de capturas de pantalla.
  */
-export async function extraerTextoOCRPagina(page, onProgreso = null) {
+function binarizarCanvasParaOCR(canvas, umbral = 205) {
+    const { width, height } = canvas;
+    if (!width || !height) return;
+
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const img = ctx.getImageData(0, 0, width, height);
+    const data = img.data;
+
+    for (let i = 0; i < data.length; i += 4) {
+        const v = data[i] < umbral ? 0 : 255;
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+    }
+
+    ctx.putImageData(img, 0, 0);
+}
+
+/**
+ * Ejecuta Tesseract sobre un canvas con un modo de segmentación de página (PSM) específico.
+ */
+async function ejecutarReconocimientoCanvas(worker, canvas, psm = "3", sinDiccionario = false) {
+    if (worker) {
+        try {
+            await worker.setParameters({
+                tessedit_pageseg_mode: String(psm),
+                preserve_interword_spaces: "1",
+                load_system_dawg: sinDiccionario ? "0" : "1",
+                load_freq_dawg: sinDiccionario ? "0" : "1",
+            });
+        } catch {
+            // Si la versión no soporta algún parámetro, continuar con defaults
+        }
+        const ret = await worker.recognize(canvas);
+        return ret?.data?.text || "";
+    }
+    const result = await window.Tesseract.recognize(canvas, "spa");
+    return result?.data?.text || "";
+}
+
+/**
+ * Verifica si un texto ya cumple con el término esperado y/o fecha requerida.
+ */
+function cumpleCriterioOCR(texto, terminoEsperado = "", requerirFecha = false) {
+    if (!terminoEsperado && !requerirFecha) return false;
+    const esperadoNorm = terminoEsperado ? normalizeForSearch(terminoEsperado) : "";
+    const ocrNorm = normalizeForSearch(texto || "");
+    const tieneEsperado = !esperadoNorm || contieneCodigoPaquete(ocrNorm, esperadoNorm);
+    const tieneFecha = !requerirFecha || extraerFechas(texto || "").length > 0;
+    return tieneEsperado && tieneFecha;
+}
+
+/**
+ * Ejecuta OCR sobre una página de PDF.js renderizándola a un canvas.
+ * Detecta primero la región útil de la página para:
+ * - Recortar márgenes blancos grandes (ej. capturas de pantalla pequeñas incrustadas en una hoja A4/Carta).
+ * - Re-renderizar solo esa región a alta resolución (hasta ~3000px de ancho) sin desperdiciar memoria.
+ * - Aplicar preprocesamiento suave y una segunda pasada con PSM 11 (texto disperso) cuando el contenido es pequeño.
+ */
+export async function extraerTextoOCRPagina(page, onProgreso = null, opciones = {}) {
     if (typeof window === "undefined" || !window.Tesseract) {
         return "";
     }
+    const { terminoEsperado = "", requerirFecha = false } = opciones || {};
+    let canvas = null;
     try {
-        if (onProgreso) onProgreso("renderizando página...");
+        if (onProgreso) onProgreso("analizando página...");
         const baseViewport = page.getViewport({ scale: 1 });
-        const ocrScale = baseViewport.width < 1100 ? 3.0 : 2.5;
+
+        // Paso 1: Render ligero para localizar exactamente el área con contenido
+        const detectScale = baseViewport.width > 1200 ? 0.5 : 1.0;
+        const detectViewport = page.getViewport({ scale: detectScale });
+        const detectCanvas = document.createElement("canvas");
+        detectCanvas.width = Math.max(1, Math.ceil(detectViewport.width));
+        detectCanvas.height = Math.max(1, Math.ceil(detectViewport.height));
+        const dctx = detectCanvas.getContext("2d", { willReadFrequently: true });
+        dctx.fillStyle = "#ffffff";
+        dctx.fillRect(0, 0, detectCanvas.width, detectCanvas.height);
+
+        await page.render({
+            canvasContext: dctx,
+            viewport: detectViewport,
+        }).promise;
+
+        const caja = detectarCajaContenido(detectCanvas, Math.round(12 * detectScale));
+        detectCanvas.width = 0;
+        detectCanvas.height = 0;
+
+        // Coordenadas de la región útil en unidades base (scale = 1)
+        const boxX = caja.hayContenido ? caja.sx / detectScale : 0;
+        const boxY = caja.hayContenido ? caja.sy / detectScale : 0;
+        const boxW = caja.hayContenido ? caja.cropW / detectScale : baseViewport.width;
+        const boxH = caja.hayContenido ? caja.cropH / detectScale : baseViewport.height;
+
+        const areaRatio = (boxW * boxH) / Math.max(1, baseViewport.width * baseViewport.height);
+        const heightRatio = boxH / Math.max(1, baseViewport.height);
+        const esContenidoPequeno =
+            caja.hayContenido &&
+            (areaRatio < 0.58 || heightRatio < 0.48 || boxW < 460 || boxH < 360);
+
+        // Paso 2: Escala adaptativa — para capturas/recortes pequeños escalamos el área útil a ~3400px de ancho
+        let ocrScale = esContenidoPequeno
+            ? Math.min(8.0, Math.max(4.5, 3400 / Math.max(boxW, 1)))
+            : (baseViewport.width < 1100 ? 3.0 : 2.5);
+
+        // Límites de seguridad para no exceder memoria del canvas
+        const maxDim = 4200;
+        const maxPixels = 16000000;
+        if (boxW * ocrScale > maxDim) ocrScale = maxDim / boxW;
+        if (boxH * ocrScale > maxDim) ocrScale = maxDim / boxH;
+        if (boxW * ocrScale * boxH * ocrScale > maxPixels) {
+            ocrScale = Math.sqrt(maxPixels / Math.max(1, boxW * boxH));
+        }
+
+        if (onProgreso) onProgreso("renderizando página...");
         const viewport = page.getViewport({ scale: ocrScale });
-        const canvas = document.createElement("canvas");
+        canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.ceil(boxW * ocrScale));
+        canvas.height = Math.max(1, Math.ceil(boxH * ocrScale));
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
 
         // Fondo blanco explícito para evitar que áreas transparentes del PDF afecten el OCR
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        await page.render({
+        const renderParams = {
             canvasContext: ctx,
-            viewport: viewport,
-        }).promise;
+            viewport,
+        };
+        if (boxX > 0 || boxY > 0) {
+            renderParams.transform = [1, 0, 0, 1, -boxX * ocrScale, -boxY * ocrScale];
+        }
+
+        await page.render(renderParams).promise;
 
         if (onProgreso) onProgreso("mejorando imagen...");
-        // Recortar márgenes en blanco para enfocar el OCR en el contenido real
-        const targetCanvas = recortarContenidoNoBlanco(canvas, 24);
-        // Eliminar marcas de agua claras y reforzar contraste de dígitos/texto
-        mejorarContrasteParaOCR(targetCanvas);
+        mejorarContrasteParaOCR(canvas, { suave: esContenidoPequeno });
 
         if (onProgreso) onProgreso("reconociendo texto (OCR)...");
-        const worker = await obtenerWorkerTesseract();
-        let ocrText = "";
-        if (worker) {
-            const ret = await worker.recognize(targetCanvas);
-            ocrText = ret?.data?.text || "";
-        } else {
-            const result = await window.Tesseract.recognize(targetCanvas, "spa");
-            ocrText = result?.data?.text || "";
+        const workerSpa = await obtenerWorkerTesseract("spa");
+        let ocrText = await ejecutarReconocimientoCanvas(workerSpa, canvas, "3");
+
+        // Paso 3: Si no cumplió el criterio (o es captura pequeña), intentar con modelo alfanumérico ("eng" sin DAWG)
+        // que evita que el diccionario español deforme códigos (CPF1102/1103/1104) o números de documento pequeños
+        let yaCumplio = cumpleCriterioOCR(ocrText, terminoEsperado, requerirFecha);
+        const textoMuyCorto = ocrText.replace(/\s+/g, "").length < 60;
+        const necesitaRescate = !yaCumplio && (esContenidoPequeno || textoMuyCorto || Boolean(terminoEsperado));
+
+        if (necesitaRescate) {
+            if (esContenidoPequeno || /\d/.test(terminoEsperado || "")) {
+                if (onProgreso) onProgreso("reconociendo códigos/dígitos (OCR)...");
+                const workerEng = await obtenerWorkerTesseract("eng");
+                if (workerEng) {
+                    const ocrEng = await ejecutarReconocimientoCanvas(workerEng, canvas, "3", true);
+                    if (ocrEng && ocrEng.trim().length > 0) {
+                        ocrText = (ocrText + "\n" + ocrEng).trim();
+                    }
+                    yaCumplio = cumpleCriterioOCR(ocrText, terminoEsperado, requerirFecha);
+                }
+            }
         }
 
-        if (targetCanvas !== canvas) {
-            targetCanvas.width = 0;
-            targetCanvas.height = 0;
+        // Paso 4: Pasadas adicionales (PSM 11, zoom tabla inferior y binarizado) solo si aún falta el dato
+        if (!yaCumplio && necesitaRescate && workerSpa) {
+            if (onProgreso) onProgreso("refinando reconocimiento (OCR)...");
+            const ocrTextSparse = await ejecutarReconocimientoCanvas(workerSpa, canvas, "11");
+            if (ocrTextSparse && ocrTextSparse.trim().length > 0) {
+                ocrText = (ocrText + "\n" + ocrTextSparse).trim();
+            }
+
+            if (!cumpleCriterioOCR(ocrText, terminoEsperado, requerirFecha) && esContenidoPequeno && boxW > 0 && boxH > 0) {
+                if (onProgreso) onProgreso("aplicando zoom a tabla (OCR)...");
+                const subY = boxY + boxH * 0.42;
+                const subH = boxH * 0.58;
+                let zoomScale = Math.min(10.0, Math.max(ocrScale, 4200 / Math.max(boxW, 1)));
+                if (boxW * zoomScale > maxDim) zoomScale = maxDim / boxW;
+                if (subH * zoomScale > maxDim) zoomScale = maxDim / subH;
+                if (boxW * zoomScale * subH * zoomScale > maxPixels) {
+                    zoomScale = Math.sqrt(maxPixels / Math.max(1, boxW * subH));
+                }
+
+                const zoomCanvas = document.createElement("canvas");
+                zoomCanvas.width = Math.max(1, Math.ceil(boxW * zoomScale));
+                zoomCanvas.height = Math.max(1, Math.ceil(subH * zoomScale));
+                const zctx = zoomCanvas.getContext("2d", { willReadFrequently: true });
+                zctx.fillStyle = "#ffffff";
+                zctx.fillRect(0, 0, zoomCanvas.width, zoomCanvas.height);
+
+                await page.render({
+                    canvasContext: zctx,
+                    viewport: page.getViewport({ scale: zoomScale }),
+                    transform: [1, 0, 0, 1, -boxX * zoomScale, -subY * zoomScale],
+                }).promise;
+
+                mejorarContrasteParaOCR(zoomCanvas, { suave: true });
+                const workerTabla = (await obtenerWorkerTesseract("eng")) || workerSpa;
+                const ocrTextZoom = await ejecutarReconocimientoCanvas(workerTabla, zoomCanvas, "6", true);
+                zoomCanvas.width = 0;
+                zoomCanvas.height = 0;
+
+                if (ocrTextZoom && ocrTextZoom.trim().length > 0) {
+                    ocrText = (ocrText + "\n" + ocrTextZoom).trim();
+                }
+            }
+
+            const cumplioTrasZoom = cumpleCriterioOCR(ocrText, terminoEsperado, requerirFecha);
+            const necesitaBinarizado =
+                !cumplioTrasZoom && (Boolean(terminoEsperado) || (esContenidoPequeno && ocrText.replace(/\s+/g, "").length < 120));
+
+            if (necesitaBinarizado) {
+                if (onProgreso) onProgreso("rescatando texto pequeño (OCR)...");
+                binarizarCanvasParaOCR(canvas, 205);
+                const ocrTextBin = await ejecutarReconocimientoCanvas(workerSpa, canvas, "6");
+                if (ocrTextBin && ocrTextBin.trim().length > 0) {
+                    ocrText = (ocrText + "\n" + ocrTextBin).trim();
+                }
+            }
+
+            try {
+                await workerSpa.setParameters({
+                    tessedit_pageseg_mode: "3",
+                    load_system_dawg: "1",
+                    load_freq_dawg: "1",
+                });
+            } catch {
+                // ignorar
+            }
         }
+
         canvas.width = 0;
         canvas.height = 0;
+        canvas = null;
 
         return ocrText;
     } catch (e) {
+        if (canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+        }
         console.warn("[OCR] Error en página:", e);
         return "";
     }
@@ -228,7 +419,8 @@ export async function extraerTextoOCRDePDF(
         try {
             const textoPagina = await extraerTextoOCRPagina(
                 page,
-                onProgreso ? (subPaso) => onProgreso(`${prefijo}: ${subPaso}`) : null
+                onProgreso ? (subPaso) => onProgreso(`${prefijo}: ${subPaso}`) : null,
+                { terminoEsperado, requerirFecha }
             );
             textoOCR += textoPagina + " ";
 

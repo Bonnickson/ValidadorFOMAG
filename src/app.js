@@ -1021,6 +1021,7 @@ async function procesarLoteArchivos(archivosLista) {
         const totalItems = Object.keys(resultados).length;
         let totalConErrores = 0;
         let totalConAlertas = 0;
+        const desglosePorTipo = {};
         Object.values(resultados).forEach((r) => {
             const errs = [
                 ...(r.errores || []),
@@ -1030,14 +1031,27 @@ async function procesarLoteArchivos(archivosLista) {
                 ...(r.alertas || []),
                 ...Object.values(r.alertasPorServicio || {}).flat()
             ];
-            if (errs.length > 0) {
+            const tieneError = errs.length > 0;
+            const tieneAlerta = !tieneError && alerts.length > 0;
+            if (tieneError) {
                 totalConErrores++;
-            } else if (alerts.length > 0) {
+            } else if (tieneAlerta) {
                 totalConAlertas++;
+            }
+
+            const claveTipo = String(r.tipoPaquete || r.tipo || "SIN_PAQUETE").trim().toUpperCase() || "SIN_PAQUETE";
+            if (!desglosePorTipo[claveTipo]) {
+                desglosePorTipo[claveTipo] = { total: 0, conformes: 0, novedades: 0 };
+            }
+            desglosePorTipo[claveTipo].total++;
+            if (tieneError) {
+                desglosePorTipo[claveTipo].novedades++;
+            } else {
+                desglosePorTipo[claveTipo].conformes++;
             }
         });
 
-        mostrarModalAlertaFinalValidacion(totalItems, totalConErrores, totalConAlertas);
+        mostrarModalAlertaFinalValidacion(totalItems, totalConErrores, totalConAlertas, "auditoria", desglosePorTipo);
 
         // Activar filtro automático: Con novedades -> Alertas (si existe) -> Todos
         if (grupoFiltroEstado) {
@@ -1739,6 +1753,20 @@ window.abrirPDFModalPorNombre = (event, nombreArchivo, element) => {
                 const infoFechas5 = resolverFechas5Para4(nombre, element);
                 abrirPDFModal(url, nombre, element, seleccionarFila, infoFechas5);
                 return;
+            }
+        }
+        // Fallback: si se busca "4.pdf" o "5.pdf" genérico desde una fila de servicio, resolver con el servicio de la fila
+        const matchNum = norm.match(/^([1-5])\.pdf$/);
+        const servRow = row ? (row.getAttribute("data-servicio") || "").toLowerCase().trim() : "";
+        if (matchNum && servRow && servRow !== "general") {
+            const num = matchNum[1];
+            const posibles = servRow === "succion" ? [`${num} succion.pdf`, `${num} suc.pdf`] : [`${num} ${servRow}.pdf`];
+            for (const [nombre, url] of Object.entries(r.fileUrls)) {
+                if (posibles.includes(nombre.toLowerCase())) {
+                    const infoFechas5 = resolverFechas5Para4(nombre, element);
+                    abrirPDFModal(url, nombre, element, seleccionarFila, infoFechas5);
+                    return;
+                }
             }
         }
     }

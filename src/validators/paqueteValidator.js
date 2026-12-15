@@ -25,6 +25,7 @@ import {
     estaFechaEnPeriodo,
     formatearPeriodoLegible,
     contieneDocumento,
+    contieneCodigoPaquete,
 } from "../utils/textUtils.js";
 import {
     extraerTextoPDF,
@@ -326,19 +327,10 @@ export async function validarPorPaquete(
                 "CUI12",
                 "CUI12N",
                 "CUI24",
-                "TF",
-                "TR",
-                "TRS",
-                "FON",
-                "TO",
-                "NUT",
                 "TS",
-                "PSI",
-                "APL",
             ]
             : [
                 "VM",
-                ...(FEATURE_RIESGO_JURIDICO_ACTIVO ? ["VMRJ"] : []),
                 "VENF",
                 "ENF",
                 "TF",
@@ -386,31 +378,14 @@ export async function validarPorPaquete(
                     cantEsperada = servEventoMatriz.CUID12N || 0;
                 } else if (s === "CUI24") {
                     cantEsperada = servEventoMatriz.CUID24 || 0;
-                } else if (s === "TF") {
-                    cantEsperada = servEventoMatriz.TF || 0;
-                } else if (s === "TR") {
-                    cantEsperada = servEventoMatriz.TR || 0;
-                } else if (s === "TRS" || s === "SUCCION") {
-                    cantEsperada = servEventoMatriz.TRS || 0;
-                } else if (s === "FON") {
-                    cantEsperada = servEventoMatriz.FON || 0;
-                } else if (s === "TO") {
-                    cantEsperada = servEventoMatriz.TO || 0;
-                } else if (s === "NUT") {
-                    cantEsperada = servEventoMatriz.NUT || 0;
                 } else if (s === "TS") {
                     cantEsperada = servEventoMatriz.TS || 0;
-                } else if (s === "PSI") {
-                    cantEsperada = servEventoMatriz.PSI || 0;
-                } else if (s === "APL") {
-                    cantEsperada = (servEventoMatriz.MED1 || 0) +
-                        (servEventoMatriz.MED2 || 0) +
-                        (servEventoMatriz.MED3 || 0) +
-                        (servEventoMatriz.MED4 || 0);
                 } else {
-                    cantEsperada = servMatriz[s] || 0;
+                    // Evento nunca debe consultar columnas de Paquete
+                    cantEsperada = 0;
                 }
             } else {
+                // Paquete solo consulta columnas Paq. (nunca serviciosEvento)
                 cantEsperada = servMatriz[s] || 0;
             }
 
@@ -900,10 +875,14 @@ async function validarPDFPaquete(
         // Extraer fechas digitales iniciales
         let fechas = extraerFechas(texto);
 
-        // Helper para reintentar con OCR si aún no se ha ejecutado o si se requiere escanear más páginas
+        // Helper para reintentar con OCR si aún no se ha ejecutado o si se requiere escanear más páginas / buscar un nuevo término
         let paginasOcrProcesadas = 0;
+        const terminosOcrBuscados = new Set();
         const asegurarOCR = async (terminoBuscado = "", maxPags = 2, requerirFecha = false, detenerAlEncontrar = true) => {
-            if (paginasOcrProcesadas < maxPags) {
+            const claveTerm = `${terminoBuscado || ""}|${requerirFecha ? 1 : 0}`;
+            const esTerminoNuevo = Boolean(terminoBuscado) && !terminosOcrBuscados.has(claveTerm);
+            if (paginasOcrProcesadas < maxPags || esTerminoNuevo) {
+                terminosOcrBuscados.add(claveTerm);
                 const textoOCR = await extraerTextoOCRDePDF(pdf, maxPags, terminoBuscado, requerirFecha, detenerAlEncontrar, reportar);
                 paginasOcrProcesadas = Math.max(paginasOcrProcesadas, maxPags);
                 if (textoOCR && textoOCR.trim().length > 0) {
@@ -960,12 +939,12 @@ async function validarPDFPaquete(
         // Si es paquete CPF o Nueva EPS y es el archivo "2 PAQ.pdf"
         if (esPaquete && numArchivo === "2" && (tipoPaquete.startsWith("CPF") || PAQUETES_SOPORTADOS.includes(tipoPaquete))) {
             const codigoBuscado = tipoPaquete.toUpperCase();
-            if (!textoPlanoNorm.includes(codigoBuscado)) {
+            if (!contieneCodigoPaquete(textoPlanoNorm, codigoBuscado)) {
                 await asegurarOCR(codigoBuscado, Math.min(pdf.numPages, 4));
             }
 
             // Validar que el código del paquete exista en el PDF
-            if (!textoPlanoNorm.includes(codigoBuscado)) {
+            if (!contieneCodigoPaquete(textoPlanoNorm, codigoBuscado)) {
                 resultados[carpeta].erroresPorServicio["General"] = resultados[carpeta].erroresPorServicio["General"] || [];
                 resultados[carpeta].erroresPorServicio["General"].push(
                     `2 PAQ.pdf: no contiene el código del paquete ${tipoPaquete}`
@@ -1008,7 +987,7 @@ async function validarPDFPaquete(
                             resultados[carpeta].erroresPorServicio[servicio] || [];
                         const unicasFuera = [...new Set(fechasFuera)];
                         resultados[carpeta].erroresPorServicio[servicio].push(
-                            `5.pdf: Fuera del periodo permitido ${periodoTextoCorto} (${unicasFuera.join(", ")})`
+                            `${file.name}: Fuera del periodo permitido ${periodoTextoCorto} (${unicasFuera.join(", ")})`
                         );
                         if (resultados[carpeta].pdfsPorServicio[servicio]) {
                             resultados[carpeta].pdfsPorServicio[servicio]["5"] = "✗";
@@ -1017,7 +996,7 @@ async function validarPDFPaquete(
                         resultados[carpeta].exitosPorServicio[servicio] =
                             resultados[carpeta].exitosPorServicio[servicio] || [];
                         resultados[carpeta].exitosPorServicio[servicio].push(
-                            `5.pdf: Fechas dentro del periodo permitido (${periodoTextoCorto}) ✓`
+                            `${file.name}: Fechas dentro del periodo permitido (${periodoTextoCorto}) ✓`
                         );
                     }
                 }
@@ -1027,21 +1006,23 @@ async function validarPDFPaquete(
                     const { duplicadas, desordenadas, fechasDesordenadas } =
                         validarOrdenFechas(fechasServicio);
 
-                    if (duplicadas.length > 0) {
-                        resultados[carpeta].alertasPorServicio[servicio] =
-                            resultados[carpeta].alertasPorServicio[servicio] ||
-                            [];
-                        resultados[carpeta].alertasPorServicio[servicio].push(
-                            `5.pdf: Fechas duplicadas: ${duplicadas.join(", ")}`
-                        );
-                    } else {
-                        // Agregar validación exitosa cuando no hay duplicadas
-                        resultados[carpeta].exitosPorServicio[servicio] =
-                            resultados[carpeta].exitosPorServicio[servicio] ||
-                            [];
-                        resultados[carpeta].exitosPorServicio[servicio].push(
-                            `5.pdf: Sin fechas duplicadas`
-                        );
+                    if (!esPaqueteAplicacion) {
+                        if (duplicadas.length > 0) {
+                            resultados[carpeta].alertasPorServicio[servicio] =
+                                resultados[carpeta].alertasPorServicio[servicio] ||
+                                [];
+                            resultados[carpeta].alertasPorServicio[servicio].push(
+                                `${file.name}: Fechas duplicadas: ${duplicadas.join(", ")}`
+                            );
+                        } else {
+                            // Agregar validación exitosa cuando no hay duplicadas
+                            resultados[carpeta].exitosPorServicio[servicio] =
+                                resultados[carpeta].exitosPorServicio[servicio] ||
+                                [];
+                            resultados[carpeta].exitosPorServicio[servicio].push(
+                                `${file.name}: Sin fechas duplicadas`
+                            );
+                        }
                     }
 
                     if (desordenadas) {
@@ -1052,7 +1033,7 @@ async function validarPDFPaquete(
                             ? ` (${fechasDesordenadas.join(", ")})`
                             : "";
                         resultados[carpeta].alertasPorServicio[servicio].push(
-                            `5.pdf: Fechas no están en orden cronológico${detalleDesorden}`
+                            `${file.name}: Fechas no están en orden cronológico${detalleDesorden}`
                         );
                     } else {
                         // Agregar validación exitosa cuando están en orden
@@ -1060,7 +1041,7 @@ async function validarPDFPaquete(
                             resultados[carpeta].exitosPorServicio[servicio] ||
                             [];
                         resultados[carpeta].exitosPorServicio[servicio].push(
-                            `5.pdf: Fechas en orden cronológico correcto`
+                            `${file.name}: Fechas en orden cronológico correcto`
                         );
                     }
                 }
@@ -1095,18 +1076,18 @@ async function validarPDFPaquete(
                 // Validar número de páginas
                 if (pdf.numPages > 1) {
                     resultados[carpeta].alertasPorServicio[servicio].push(
-                        `4.pdf: Tiene ${pdf.numPages} páginas (se espera 1 sola página)`
+                        `${file.name}: Tiene ${pdf.numPages} páginas (se espera 1 sola página)`
                     );
                 } else {
                     resultados[carpeta].exitosPorServicio[servicio].push(
-                        `4.pdf: Tiene 1 página correctamente`
+                        `${file.name}: Tiene 1 página correctamente`
                     );
                 }
 
                 // Buscar palabra "dentificaci" para detectar si no es archivo de firmas
                 if (textoPlanoNorm.includes("dentificaci")) {
                     resultados[carpeta].alertasPorServicio[servicio].push(
-                        `4.pdf: Al parecer no es el archivo de firmas (contiene "identificación")`
+                        `${file.name}: Al parecer no es el archivo de firmas (contiene "identificación")`
                     );
                 }
             }
@@ -1255,7 +1236,7 @@ async function validarPDFPaquete(
                                 resultados[carpeta].erroresPorServicio[
                                     servicio
                                 ].push(
-                                    `5.pdf: Cant autorizaciones ${cantAuto} < cant evoluciones ${cantHC}`
+                                    `${file.name}: Cant autorizaciones ${cantAuto} < cant evoluciones ${cantHC}`
                                 );
                                 // Marcar el archivo con error
                                 if (resultados[carpeta].pdfsPorServicio[servicio]) {
@@ -1274,7 +1255,7 @@ async function validarPDFPaquete(
                             resultados[carpeta].alertasPorServicio[
                                 servicio
                             ].push(
-                                `5.pdf: Cant autorizaciones ${cantAuto} > cant evoluciones ${cantHC}`
+                                `${file.name}: Cant autorizaciones ${cantAuto} > cant evoluciones ${cantHC}`
                             );
                         }
                     } else {
@@ -1283,7 +1264,7 @@ async function validarPDFPaquete(
                             resultados[carpeta].exitosPorServicio[servicio] ||
                             [];
                         resultados[carpeta].exitosPorServicio[servicio].push(
-                            `5.pdf: Cant autorizaciones ${cantAuto} = cant evoluciones ${cantHC}`
+                            `${file.name}: Cant autorizaciones ${cantAuto} = cant evoluciones ${cantHC}`
                         );
                     }
                 }

@@ -451,12 +451,14 @@ function resaltarHallazgosEnCapaTexto(textLayerDiv, nroDocumento) {
             }
 
             if (esFecha) {
+                const highlights = span.querySelectorAll(".pdf-highlight-subtle");
                 for (let k = 0; k < cantFechas; k++) {
                     contadorFechasPDF += 1;
                     const badge = document.createElement("span");
                     badge.className = "pdf-fecha-num";
                     badge.textContent = String(contadorFechasPDF);
-                    span.appendChild(badge);
+                    const targetHost = highlights[k] || highlights[0] || span;
+                    targetHost.appendChild(badge);
                     fechasDetectadasEls.push(span);
                 }
             }

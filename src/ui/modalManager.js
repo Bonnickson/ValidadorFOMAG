@@ -739,11 +739,11 @@ export function verProgramadoCarpeta(
             "ENF12": ["ENF12", "ENFERMERIA 12H", "TURNO 12H"],
             "ENF12N": ["ENF12N", "ENFERMERIA 12HN", "TURNO 12HN"],
             "ENF24": ["ENF24", "ENFERMERIA 24H", "TURNO 24H"],
-            "CUID6": ["CUID6", "CUIDADOR 6H"],
-            "CUID8": ["CUID8", "CUIDADOR 8H"],
-            "CUID12": ["CUID12", "CUIDADOR 12H"],
-            "CUID12N": ["CUID12N", "CUIDADOR 12HN"],
-            "CUID24": ["CUID24", "CUIDADOR 24H"]
+            "CUID6": ["CUID6", "CUI6", "CUIDADOR 6H"],
+            "CUID8": ["CUID8", "CUI8", "CUIDADOR 8H"],
+            "CUID12": ["CUID12", "CUI12", "CUIDADOR 12H"],
+            "CUID12N": ["CUID12N", "CUI12N", "CUIDADOR 12HN"],
+            "CUID24": ["CUID24", "CUI24", "CUIDADOR 24H"]
         };
 
         const validNames = exactKeysMap[cod] || [cod];
@@ -762,7 +762,15 @@ export function verProgramadoCarpeta(
     const buscarSoporte = (servicioCod, num) => {
         if (!r?.fileUrls) return null;
         const cod = servicioCod.toUpperCase().trim();
-        const aliasCod = (cod === "TRS") ? ["TRS", "SUCCION", "SUC"] : [cod];
+        const aliasMap = {
+            "TRS": ["TRS", "SUCCION", "SUC"],
+            "CUID6": ["CUID6", "CUI6"],
+            "CUID8": ["CUID8", "CUI8"],
+            "CUID12": ["CUID12", "CUI12"],
+            "CUID12N": ["CUID12N", "CUI12N"],
+            "CUID24": ["CUID24", "CUI24"],
+        };
+        const aliasCod = aliasMap[cod] || [cod];
 
         for (const [nombre, url] of Object.entries(r.fileUrls)) {
             const nomUpper = nombre.toUpperCase().trim();
@@ -836,73 +844,57 @@ export function verProgramadoCarpeta(
             `;
         };
 
-        const esPacienteSoloEvento = pkgCarpeta === "EVENTO" || pkgCode === "EVENTO" || (!mat.paqueteRaw && Boolean(mat.esFacturarEvento)) || (Boolean(mat.esFacturarEvento) && !mat.paquete);
+        const esPacienteSoloEvento = pkgCarpeta === "EVENTO";
         const evs = mat.serviciosEvento || {};
 
         let grupoFijos = [];
         let grupoTerapias = [];
         let grupoOtros = [];
         let grupoAplicacion = [];
+        let grupoTurnosEnf = [];
+        let grupoTurnosCuid = [];
 
         if (esPacienteSoloEvento) {
-            // Servicios que empiezan por Eve. en la Matriz
+            // 14 columnas exclusivas de Evento (nunca mezcladas con Paquete)
             grupoFijos = [
                 { id: "VM", label: "Eve. Médica General (VM)", progCount: evs.VM || 0 },
                 ...(FEATURE_RIESGO_JURIDICO_ACTIVO ? [{ id: "VMRJ", label: "Eve. Médica General Riesgo Jurídico (VMRJ)", progCount: evs.VMRJ || 0 }] : []),
-                { id: "VENF", label: "Eve. Enf. Profesional (VENF)", progCount: evs.VENF || 0 },
-                { id: "ENF6", label: "Eve. Turno Enf. 6 Horas", progCount: evs.ENF6 || 0 },
-                { id: "ENF8", label: "Eve. Turno Enf. 8 Horas", progCount: evs.ENF8 || 0 },
-                { id: "ENF12", label: "Eve. Turno Enf. 12 Horas", progCount: evs.ENF12 || 0 },
-                { id: "ENF12N", label: "Eve. Turno Enf. 12H Nocturno", progCount: evs.ENF12N || 0 },
-                { id: "ENF24", label: "Eve. Turno Enf. 24 Horas", progCount: evs.ENF24 || 0 },
-                { id: "CUID6", label: "Eve. Turno Cuidador 6H", progCount: evs.CUID6 || 0 },
-                { id: "CUID8", label: "Eve. Turno Cuidador 8H", progCount: evs.CUID8 || 0 },
-                { id: "CUID12", label: "Eve. Turno Cuidador 12H", progCount: evs.CUID12 || 0 },
-                { id: "CUID12N", label: "Eve. Turno Cuidador 12HN", progCount: evs.CUID12N || 0 },
-                { id: "CUID24", label: "Eve. Turno Cuidador 24H", progCount: evs.CUID24 || 0 },
+                { id: "VENF", label: "Eve. Visita Enfermera Profesional (VENF)", progCount: evs.VENF || 0 },
+                { id: "TS", label: "Eve. Trabajo Social (TS)", progCount: evs.TS || 0 },
             ].map(f => {
                 const cantFechas = calcularSoportesServicio(f.id);
-                const sop4 = buscarSoporte(f.id, "4") || buscarSoporte("ENF", "4");
-                const sop5 = buscarSoporte(f.id, "5") || buscarSoporte("ENF", "5");
+                const sop4 = buscarSoporte(f.id, "4");
+                const sop5 = buscarSoporte(f.id, "5");
                 const sopCount = cantFechas > 0 ? cantFechas : ((sop4 || sop5) ? 1 : 0);
                 return { ...f, sopCount, sop4, sop5 };
             });
 
-            grupoTerapias = [
-                { id: "TF", label: "Eve. Terapia Física (TF)", progCount: evs.TF || 0 },
-                { id: "TR", label: "Eve. Terapia Respiratoria (TR)", progCount: evs.TR || 0 },
-                { id: "TRS", label: "Eve. T. Resp. Succión (TRS)", progCount: evs.TRS || 0 },
-                { id: "FON", label: "Eve. Fonoaudiología (FON)", progCount: evs.FON || 0 },
-                { id: "TO", label: "Eve. Terapia Ocupacional (TO)", progCount: evs.TO || 0 },
-            ].map(t => {
-                const sopCount = calcularSoportesServicio(t.id);
-                const sop4 = buscarSoporte(t.id, "4");
-                const sop5 = buscarSoporte(t.id, "5");
-                return { ...t, sopCount, sop4, sop5 };
+            grupoTurnosEnf = [
+                { id: "ENF6", label: "Eve. Turno Enfermería 6 Horas", progCount: evs.ENF6 || 0 },
+                { id: "ENF8", label: "Eve. Turno Enfermería 8 Horas", progCount: evs.ENF8 || 0 },
+                { id: "ENF12", label: "Eve. Turno Enfermería 12 Horas", progCount: evs.ENF12 || 0 },
+                { id: "ENF12N", label: "Eve. Turno Enfermería 12 Horas Nocturno", progCount: evs.ENF12N || 0 },
+                { id: "ENF24", label: "Eve. Turno Enfermería 24 Horas", progCount: evs.ENF24 || 0 },
+            ].map(f => {
+                const cantFechas = calcularSoportesServicio(f.id);
+                const sop4 = buscarSoporte(f.id, "4");
+                const sop5 = buscarSoporte(f.id, "5");
+                const sopCount = cantFechas > 0 ? cantFechas : ((sop4 || sop5) ? 1 : 0);
+                return { ...f, sopCount, sop4, sop5 };
             });
 
-            grupoOtros = [
-                { id: "NUT", label: "Eve. Nutrición (NUT)", progCount: evs.NUT || 0 },
-                { id: "TS", label: "Eve. Trabajo Social (TS)", progCount: evs.TS || 0 },
-                { id: "PSI", label: "Eve. Psicología (PSI)", progCount: evs.PSI || 0 },
-                { id: "ESP", label: "Eve. Medicina Especial (ESP)", progCount: evs.ESP || 0 },
-            ].map(o => {
-                const sopCount = calcularSoportesServicio(o.id);
-                const sop4 = buscarSoporte(o.id, "4");
-                const sop5 = buscarSoporte(o.id, "5");
-                return { ...o, sopCount, sop4, sop5 };
-            });
-
-            grupoAplicacion = [
-                { id: "MED1", label: "Eve. Aplicación Med. 1 Dosis", progCount: evs.MED1 || 0 },
-                { id: "MED2", label: "Eve. Aplicación Med. 2 Dosis", progCount: evs.MED2 || 0 },
-                { id: "MED3", label: "Eve. Aplicación Med. 3 Dosis", progCount: evs.MED3 || 0 },
-                { id: "MED4", label: "Eve. Aplicación Med. 4 Dosis", progCount: evs.MED4 || 0 },
-            ].map(a => {
-                const sopCount = calcularSoportesServicio(a.id) || calcularSoportesServicio("APL");
-                const sop4 = buscarSoporte(a.id, "4") || buscarSoporte("APL", "4");
-                const sop5 = buscarSoporte(a.id, "5") || buscarSoporte("APL", "5");
-                return { ...a, sopCount, sop4, sop5 };
+            grupoTurnosCuid = [
+                { id: "CUID6", label: "Eve. Turno Cuidador 6 Horas", progCount: evs.CUID6 || 0 },
+                { id: "CUID8", label: "Eve. Turno Cuidador 8 Horas", progCount: evs.CUID8 || 0 },
+                { id: "CUID12", label: "Eve. Turno Cuidador 12 Horas", progCount: evs.CUID12 || 0 },
+                { id: "CUID12N", label: "Eve. Turno Cuidador 12 Horas Nocturno", progCount: evs.CUID12N || 0 },
+                { id: "CUID24", label: "Eve. Turno Cuidador 24 Horas", progCount: evs.CUID24 || 0 },
+            ].map(f => {
+                const cantFechas = calcularSoportesServicio(f.id);
+                const sop4 = buscarSoporte(f.id, "4");
+                const sop5 = buscarSoporte(f.id, "5");
+                const sopCount = cantFechas > 0 ? cantFechas : ((sop4 || sop5) ? 1 : 0);
+                return { ...f, sopCount, sop4, sop5 };
             });
         } else {
             // 1. Servicios Fijos Estándar (Paquetes)
@@ -985,6 +977,81 @@ export function verProgramadoCarpeta(
                </div>`
             : `<span class="doc-package-tag ${pkgCls} prog-pkg-badge">${pkgCode}</span>`;
 
+        const bloquesPopoverHTML = esPacienteSoloEvento
+            ? `
+                <!-- Visitas Evento -->
+                <div class="prog-category-block">
+                    <div class="prog-category-header">
+                        <span>Visitas (Evento)</span>
+                    </div>
+                    <div class="prog-category-list">
+                        ${grupoFijos.map(renderFilaServicio).join("")}
+                    </div>
+                </div>
+
+                <!-- Turnos Enfermería -->
+                <div class="prog-category-block">
+                    <div class="prog-category-header">
+                        <span>Turnos Enfermería (Evento)</span>
+                    </div>
+                    <div class="prog-category-list">
+                        ${grupoTurnosEnf.map(renderFilaServicio).join("")}
+                    </div>
+                </div>
+
+                <!-- Turnos Cuidador -->
+                <div class="prog-category-block">
+                    <div class="prog-category-header">
+                        <span>Turnos Cuidador (Evento)</span>
+                    </div>
+                    <div class="prog-category-list">
+                        ${grupoTurnosCuid.map(renderFilaServicio).join("")}
+                    </div>
+                </div>
+            `
+            : `
+                <!-- Servicios Fijos -->
+                <div class="prog-category-block">
+                    <div class="prog-category-header">
+                        <span>Servicios Fijos (Paquete)</span>
+                    </div>
+                    <div class="prog-category-list">
+                        ${grupoFijos.map(renderFilaServicio).join("")}
+                    </div>
+                </div>
+
+                <!-- Terapias -->
+                <div class="prog-category-block">
+                    <div class="prog-category-header">
+                        <span>Terapias</span>
+                        <span class="prog-total-terapias-badge" title="Total Matriz: ${totalTerapiasProg} | Total Soporte: ${totalTerapiasSop}">Matriz: ${totalTerapiasProg} | Soporte: ${totalTerapiasSop}</span>
+                    </div>
+                    <div class="prog-category-list">
+                        ${grupoTerapias.map(renderFilaServicio).join("")}
+                    </div>
+                </div>
+
+                <!-- Otros Servicios -->
+                <div class="prog-category-block">
+                    <div class="prog-category-header">
+                        <span>Otros Servicios</span>
+                    </div>
+                    <div class="prog-category-list">
+                        ${grupoOtros.map(renderFilaServicio).join("")}
+                    </div>
+                </div>
+
+                <!-- Aplicación de Medicamentos -->
+                <div class="prog-category-block">
+                    <div class="prog-category-header">
+                        <span>Aplicación Medicamentos</span>
+                    </div>
+                    <div class="prog-category-list">
+                        ${grupoAplicacion.map(renderFilaServicio).join("")}
+                    </div>
+                </div>
+            `;
+
         contentHTML = `
             <div class="prog-patient-header">
                 <div class="prog-patient-name" title="${mat.nombre || '—'}">${mat.nombre || 'Paciente'}</div>
@@ -996,46 +1063,7 @@ export function verProgramadoCarpeta(
                 ${pkgNombreDesc ? `<div style="font-size:10px; font-weight:600; color:var(--text-secondary); line-height:1.3; margin-top:2px;">${pkgNombreDesc}</div>` : ''}
             </div>
 
-            <!-- Servicios Fijos -->
-            <div class="prog-category-block">
-                <div class="prog-category-header">
-                    <span>Servicios Fijos</span>
-                </div>
-                <div class="prog-category-list">
-                    ${grupoFijos.map(renderFilaServicio).join("")}
-                </div>
-            </div>
-
-            <!-- Terapias -->
-            <div class="prog-category-block">
-                <div class="prog-category-header">
-                    <span>Terapias</span>
-                    <span class="prog-total-terapias-badge" title="Total Matriz: ${totalTerapiasProg} | Total Soporte: ${totalTerapiasSop}">Matriz: ${totalTerapiasProg} | Soporte: ${totalTerapiasSop}</span>
-                </div>
-                <div class="prog-category-list">
-                    ${grupoTerapias.map(renderFilaServicio).join("")}
-                </div>
-            </div>
-
-            <!-- Otros Servicios -->
-            <div class="prog-category-block">
-                <div class="prog-category-header">
-                    <span>Otros Servicios</span>
-                </div>
-                <div class="prog-category-list">
-                    ${grupoOtros.map(renderFilaServicio).join("")}
-                </div>
-            </div>
-
-            <!-- Aplicación de Medicamentos -->
-            <div class="prog-category-block">
-                <div class="prog-category-header">
-                    <span>Aplicación Medicamentos</span>
-                </div>
-                <div class="prog-category-list">
-                    ${grupoAplicacion.map(renderFilaServicio).join("")}
-                </div>
-            </div>
+            ${bloquesPopoverHTML}
 
             ${avisosHTML}
         `;
@@ -1164,11 +1192,11 @@ export function mostrarModalProgramadoDetallado(
             "ENF12": ["ENF12", "ENFERMERIA 12H", "TURNO 12H"],
             "ENF12N": ["ENF12N", "ENFERMERIA 12HN", "TURNO 12HN"],
             "ENF24": ["ENF24", "ENFERMERIA 24H", "TURNO 24H"],
-            "CUID6": ["CUID6", "CUIDADOR 6H"],
-            "CUID8": ["CUID8", "CUIDADOR 8H"],
-            "CUID12": ["CUID12", "CUIDADOR 12H"],
-            "CUID12N": ["CUID12N", "CUIDADOR 12HN"],
-            "CUID24": ["CUID24", "CUIDADOR 24H"]
+            "CUID6": ["CUID6", "CUI6", "CUIDADOR 6H"],
+            "CUID8": ["CUID8", "CUI8", "CUIDADOR 8H"],
+            "CUID12": ["CUID12", "CUI12", "CUIDADOR 12H"],
+            "CUID12N": ["CUID12N", "CUI12N", "CUIDADOR 12HN"],
+            "CUID24": ["CUID24", "CUI24", "CUIDADOR 24H"]
         };
 
         const validNames = exactKeysMap[cod] || [cod];
@@ -1187,7 +1215,15 @@ export function mostrarModalProgramadoDetallado(
     const buscarSoporte = (servicioCod, num) => {
         if (!r?.fileUrls) return null;
         const cod = servicioCod.toUpperCase().trim();
-        const aliasCod = (cod === "TRS") ? ["TRS", "SUCCION", "SUC"] : [cod];
+        const aliasMap = {
+            "TRS": ["TRS", "SUCCION", "SUC"],
+            "CUID6": ["CUID6", "CUI6"],
+            "CUID8": ["CUID8", "CUI8"],
+            "CUID12": ["CUID12", "CUI12"],
+            "CUID12N": ["CUID12N", "CUI12N"],
+            "CUID24": ["CUID24", "CUI24"],
+        };
+        const aliasCod = aliasMap[cod] || [cod];
 
         for (const [nombre, url] of Object.entries(r.fileUrls)) {
             const nomUpper = nombre.toUpperCase().trim();
@@ -1264,73 +1300,57 @@ export function mostrarModalProgramadoDetallado(
         `;
     };
 
-    const esPacienteSoloEvento = pkgCarpeta === "EVENTO" || pkgCode === "EVENTO" || (!mat.paqueteRaw && Boolean(mat.esFacturarEvento)) || (Boolean(mat.esFacturarEvento) && !mat.paquete);
+    const esPacienteSoloEvento = pkgCarpeta === "EVENTO";
         const evs = mat.serviciosEvento || {};
 
         let grupoFijos = [];
         let grupoTerapias = [];
         let grupoOtros = [];
         let grupoAplicacion = [];
+        let grupoTurnosEnf = [];
+        let grupoTurnosCuid = [];
 
         if (esPacienteSoloEvento) {
-            // Servicios que empiezan por Eve. en la Matriz
+            // 14 columnas exclusivas de Evento (nunca mezcladas con Paquete)
             grupoFijos = [
                 { id: "VM", label: "Eve. Médica General (VM)", progCount: evs.VM || 0 },
                 ...(FEATURE_RIESGO_JURIDICO_ACTIVO ? [{ id: "VMRJ", label: "Eve. Médica General Riesgo Jurídico (VMRJ)", progCount: evs.VMRJ || 0 }] : []),
-                { id: "VENF", label: "Eve. Enf. Profesional (VENF)", progCount: evs.VENF || 0 },
-                { id: "ENF6", label: "Eve. Turno Enf. 6 Horas", progCount: evs.ENF6 || 0 },
-                { id: "ENF8", label: "Eve. Turno Enf. 8 Horas", progCount: evs.ENF8 || 0 },
-                { id: "ENF12", label: "Eve. Turno Enf. 12 Horas", progCount: evs.ENF12 || 0 },
-                { id: "ENF12N", label: "Eve. Turno Enf. 12H Nocturno", progCount: evs.ENF12N || 0 },
-                { id: "ENF24", label: "Eve. Turno Enf. 24 Horas", progCount: evs.ENF24 || 0 },
-                { id: "CUID6", label: "Eve. Turno Cuidador 6H", progCount: evs.CUID6 || 0 },
-                { id: "CUID8", label: "Eve. Turno Cuidador 8H", progCount: evs.CUID8 || 0 },
-                { id: "CUID12", label: "Eve. Turno Cuidador 12H", progCount: evs.CUID12 || 0 },
-                { id: "CUID12N", label: "Eve. Turno Cuidador 12HN", progCount: evs.CUID12N || 0 },
-                { id: "CUID24", label: "Eve. Turno Cuidador 24H", progCount: evs.CUID24 || 0 },
+                { id: "VENF", label: "Eve. Visita Enfermera Profesional (VENF)", progCount: evs.VENF || 0 },
+                { id: "TS", label: "Eve. Trabajo Social (TS)", progCount: evs.TS || 0 },
             ].map(f => {
                 const cantFechas = calcularSoportesServicio(f.id);
-                const sop4 = buscarSoporte(f.id, "4") || buscarSoporte("ENF", "4");
-                const sop5 = buscarSoporte(f.id, "5") || buscarSoporte("ENF", "5");
+                const sop4 = buscarSoporte(f.id, "4");
+                const sop5 = buscarSoporte(f.id, "5");
                 const sopCount = cantFechas > 0 ? cantFechas : ((sop4 || sop5) ? 1 : 0);
                 return { ...f, sopCount, sop4, sop5 };
             });
 
-            grupoTerapias = [
-                { id: "TF", label: "Eve. Terapia Física (TF)", progCount: evs.TF || 0 },
-                { id: "TR", label: "Eve. Terapia Respiratoria (TR)", progCount: evs.TR || 0 },
-                { id: "TRS", label: "Eve. T. Resp. Succión (TRS)", progCount: evs.TRS || 0 },
-                { id: "FON", label: "Eve. Fonoaudiología (FON)", progCount: evs.FON || 0 },
-                { id: "TO", label: "Eve. Terapia Ocupacional (TO)", progCount: evs.TO || 0 },
-            ].map(t => {
-                const sopCount = calcularSoportesServicio(t.id);
-                const sop4 = buscarSoporte(t.id, "4");
-                const sop5 = buscarSoporte(t.id, "5");
-                return { ...t, sopCount, sop4, sop5 };
+            grupoTurnosEnf = [
+                { id: "ENF6", label: "Eve. Turno Enfermería 6 Horas", progCount: evs.ENF6 || 0 },
+                { id: "ENF8", label: "Eve. Turno Enfermería 8 Horas", progCount: evs.ENF8 || 0 },
+                { id: "ENF12", label: "Eve. Turno Enfermería 12 Horas", progCount: evs.ENF12 || 0 },
+                { id: "ENF12N", label: "Eve. Turno Enfermería 12 Horas Nocturno", progCount: evs.ENF12N || 0 },
+                { id: "ENF24", label: "Eve. Turno Enfermería 24 Horas", progCount: evs.ENF24 || 0 },
+            ].map(f => {
+                const cantFechas = calcularSoportesServicio(f.id);
+                const sop4 = buscarSoporte(f.id, "4");
+                const sop5 = buscarSoporte(f.id, "5");
+                const sopCount = cantFechas > 0 ? cantFechas : ((sop4 || sop5) ? 1 : 0);
+                return { ...f, sopCount, sop4, sop5 };
             });
 
-            grupoOtros = [
-                { id: "NUT", label: "Eve. Nutrición (NUT)", progCount: evs.NUT || 0 },
-                { id: "TS", label: "Eve. Trabajo Social (TS)", progCount: evs.TS || 0 },
-                { id: "PSI", label: "Eve. Psicología (PSI)", progCount: evs.PSI || 0 },
-                { id: "ESP", label: "Eve. Medicina Especial (ESP)", progCount: evs.ESP || 0 },
-            ].map(o => {
-                const sopCount = calcularSoportesServicio(o.id);
-                const sop4 = buscarSoporte(o.id, "4");
-                const sop5 = buscarSoporte(o.id, "5");
-                return { ...o, sopCount, sop4, sop5 };
-            });
-
-            grupoAplicacion = [
-                { id: "MED1", label: "Eve. Aplicación Med. 1 Dosis", progCount: evs.MED1 || 0 },
-                { id: "MED2", label: "Eve. Aplicación Med. 2 Dosis", progCount: evs.MED2 || 0 },
-                { id: "MED3", label: "Eve. Aplicación Med. 3 Dosis", progCount: evs.MED3 || 0 },
-                { id: "MED4", label: "Eve. Aplicación Med. 4 Dosis", progCount: evs.MED4 || 0 },
-            ].map(a => {
-                const sopCount = calcularSoportesServicio(a.id) || calcularSoportesServicio("APL");
-                const sop4 = buscarSoporte(a.id, "4") || buscarSoporte("APL", "4");
-                const sop5 = buscarSoporte(a.id, "5") || buscarSoporte("APL", "5");
-                return { ...a, sopCount, sop4, sop5 };
+            grupoTurnosCuid = [
+                { id: "CUID6", label: "Eve. Turno Cuidador 6 Horas", progCount: evs.CUID6 || 0 },
+                { id: "CUID8", label: "Eve. Turno Cuidador 8 Horas", progCount: evs.CUID8 || 0 },
+                { id: "CUID12", label: "Eve. Turno Cuidador 12 Horas", progCount: evs.CUID12 || 0 },
+                { id: "CUID12N", label: "Eve. Turno Cuidador 12 Horas Nocturno", progCount: evs.CUID12N || 0 },
+                { id: "CUID24", label: "Eve. Turno Cuidador 24 Horas", progCount: evs.CUID24 || 0 },
+            ].map(f => {
+                const cantFechas = calcularSoportesServicio(f.id);
+                const sop4 = buscarSoporte(f.id, "4");
+                const sop5 = buscarSoporte(f.id, "5");
+                const sopCount = cantFechas > 0 ? cantFechas : ((sop4 || sop5) ? 1 : 0);
+                return { ...f, sopCount, sop4, sop5 };
             });
         } else {
             // 1. Servicios Fijos Estándar (Paquetes)
@@ -1413,29 +1433,32 @@ export function mostrarModalProgramadoDetallado(
            </div>`
         : `<span class="doc-package-tag ${pkgCls} prog-pkg-badge" style="font-size:10px !important; padding:2px 8px !important;">${pkgCode}</span>`;
 
-    backdrop.innerHTML = `
-        <div class="modal-rules-card" style="max-width: 760px; width: 95%; max-height: 88vh; display:flex; flex-direction:column; box-shadow: var(--shadow-modal);" onclick="event.stopPropagation()">
-            <div class="modal-rules-header" style="padding:14px 18px;">
-                <div style="display:flex; align-items:center; gap:10px;">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;color:#107c41;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M8 13h8"></path><path d="M8 17h8"></path><path d="M10 9h4"></path></svg>
-                    <h3 class="modal-rules-title" style="font-size:15px; margin:0;">Programado en Matriz vs Soportes</h3>
-                </div>
-                <button type="button" class="btn-close-rules" onclick="document.getElementById('modalProgramadoDetalladoActivo')?.remove()">&times;</button>
-            </div>
-
-            <div class="modal-rules-body" style="padding:16px 20px; overflow-y:auto; display:flex; flex-direction:column; gap:12px;">
-                <div class="prog-patient-header" style="padding:10px 14px; font-size:12px;">
-                    <div style="font-size:13.5px; font-weight:800; color:var(--text-pure);">${mat.nombre || 'Paciente'}</div>
-                    <div class="prog-patient-meta" style="font-size:11px; margin-top:4px; gap:8px;">
-                        <span class="prog-meta-badge" style="padding:2px 6px;">Doc: <strong>${mat.documento || carpeta}</strong></span>
-                        ${mat.filaExcel ? `<span class="prog-meta-badge" style="padding:2px 6px;">Fila: <strong>#${mat.filaExcel}</strong></span>` : ''}
-                        ${metaPaqueteModalHTML}
-                        ${pkgNombreFull ? `<span style="font-size:11.5px; font-weight:600; color:var(--text-secondary);">${pkgNombreFull}</span>` : ''}
+    const bloquesModalHTML = esPacienteSoloEvento
+        ? `
+                <div>
+                    <div style="font-size:11px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px; letter-spacing:0.4px;">Visitas (Evento)</div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                        ${grupoFijos.map(renderFilaServicioModal).join("")}
                     </div>
                 </div>
 
                 <div>
-                    <div style="font-size:11px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px; letter-spacing:0.4px;">Servicios Fijos</div>
+                    <div style="font-size:11px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px; letter-spacing:0.4px;">Turnos Enfermería (Evento)</div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                        ${grupoTurnosEnf.map(renderFilaServicioModal).join("")}
+                    </div>
+                </div>
+
+                <div>
+                    <div style="font-size:11px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px; letter-spacing:0.4px;">Turnos Cuidador (Evento)</div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                        ${grupoTurnosCuid.map(renderFilaServicioModal).join("")}
+                    </div>
+                </div>
+        `
+        : `
+                <div>
+                    <div style="font-size:11px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px; letter-spacing:0.4px;">Servicios Fijos (Paquete)</div>
                     <div style="display:flex; flex-direction:column; gap:4px;">
                         ${grupoFijos.map(renderFilaServicioModal).join("")}
                     </div>
@@ -1464,6 +1487,30 @@ export function mostrarModalProgramadoDetallado(
                         ${grupoAplicacion.map(renderFilaServicioModal).join("")}
                     </div>
                 </div>
+        `;
+
+    backdrop.innerHTML = `
+        <div class="modal-rules-card" style="max-width: 760px; width: 95%; max-height: 88vh; display:flex; flex-direction:column; box-shadow: var(--shadow-modal);" onclick="event.stopPropagation()">
+            <div class="modal-rules-header" style="padding:14px 18px;">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;color:#107c41;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M8 13h8"></path><path d="M8 17h8"></path><path d="M10 9h4"></path></svg>
+                    <h3 class="modal-rules-title" style="font-size:15px; margin:0;">Programado en Matriz vs Soportes</h3>
+                </div>
+                <button type="button" class="btn-close-rules" onclick="document.getElementById('modalProgramadoDetalladoActivo')?.remove()">&times;</button>
+            </div>
+
+            <div class="modal-rules-body" style="padding:16px 20px; overflow-y:auto; display:flex; flex-direction:column; gap:12px;">
+                <div class="prog-patient-header" style="padding:10px 14px; font-size:12px;">
+                    <div style="font-size:13.5px; font-weight:800; color:var(--text-pure);">${mat.nombre || 'Paciente'}</div>
+                    <div class="prog-patient-meta" style="font-size:11px; margin-top:4px; gap:8px;">
+                        <span class="prog-meta-badge" style="padding:2px 6px;">Doc: <strong>${mat.documento || carpeta}</strong></span>
+                        ${mat.filaExcel ? `<span class="prog-meta-badge" style="padding:2px 6px;">Fila: <strong>#${mat.filaExcel}</strong></span>` : ''}
+                        ${metaPaqueteModalHTML}
+                        ${pkgNombreFull ? `<span style="font-size:11.5px; font-weight:600; color:var(--text-secondary);">${pkgNombreFull}</span>` : ''}
+                    </div>
+                </div>
+
+                ${bloquesModalHTML}
 
                 ${avisosModalHTML}
             </div>
@@ -2483,7 +2530,7 @@ export function mostrarModalPrevalidacionMatriz(matrizData, registrosOmitidosSet
 /**
  * Modal emergente al terminar la validación que avisa si se encontraron errores
  */
-export function mostrarModalAlertaFinalValidacion(totalCarpetas, totalConErrores, totalConAlertas, contexto = "auditoria") {
+export function mostrarModalAlertaFinalValidacion(totalCarpetas, totalConErrores, totalConAlertas, contexto = "auditoria", desglosePorTipo = null) {
     const prev = document.getElementById("modalAlertaFinalValidacionActivo");
     if (prev) prev.remove();
 
@@ -2553,6 +2600,61 @@ export function mostrarModalAlertaFinalValidacion(totalCarpetas, totalConErrores
                         <span class="stat-pill-value">${totalConErrores}</span>
                     </div>
                 </div>
+                ${(() => {
+                    if (!desglosePorTipo || Object.keys(desglosePorTipo).length === 0) return "";
+                    const entradas = Object.entries(desglosePorTipo);
+                    const paquetes = entradas
+                        .filter(([k]) => k !== "EVENTO" && k !== "SIN_PAQUETE")
+                        .sort(([a], [b]) => a.localeCompare(b));
+                    const evento = entradas.find(([k]) => k === "EVENTO");
+                    const sinPaquete = entradas.find(([k]) => k === "SIN_PAQUETE");
+                    const ordenadas = [
+                        ...paquetes,
+                        ...(evento ? [evento] : []),
+                        ...(sinPaquete ? [sinPaquete] : []),
+                    ];
+                    const totalPaquetes = paquetes.reduce((acc, [, v]) => acc + v.total, 0);
+                    const totalEvento = evento ? evento[1].total : 0;
+
+                    const filasHTML = ordenadas.map(([tipo, stats]) => {
+                        const esEv = tipo === "EVENTO";
+                        const esSin = tipo === "SIN_PAQUETE";
+                        const icono = esEv ? "📁" : (esSin ? "⚠️" : "📦");
+                        const etiqueta = esEv ? "EVENTO" : (esSin ? "Sin paquete" : tipo);
+                        return `
+                            <tr style="border-bottom: 1px solid var(--border-subtle);">
+                                <td style="padding: 5px 8px; font-weight: 600; color: var(--text-primary);">${icono} ${etiqueta}</td>
+                                <td style="padding: 5px 8px; text-align: right; font-weight: 700; color: var(--text-pure);">${stats.total}</td>
+                                <td style="padding: 5px 8px; text-align: right; color: #10b981; font-weight: 600;">${stats.conformes}</td>
+                                <td style="padding: 5px 8px; text-align: right; color: ${stats.novedades > 0 ? '#ef4444' : 'var(--text-muted)'}; font-weight: 600;">${stats.novedades}</td>
+                            </tr>
+                        `;
+                    }).join("");
+
+                    return `
+                        <div style="border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; background: var(--bg-subtle);">
+                            <div style="padding: 7px 10px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">
+                                <span>Resumen por Paquete y Evento</span>
+                                <span style="font-weight: 600; color: var(--text-primary);">Paq: ${totalPaquetes} · Eve: ${totalEvento}</span>
+                            </div>
+                            <div style="max-height: 170px; overflow-y: auto;">
+                                <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                                    <thead>
+                                        <tr style="border-bottom: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 10.5px; text-transform: uppercase;">
+                                            <th style="padding: 5px 8px; text-align: left;">Tipo</th>
+                                            <th style="padding: 5px 8px; text-align: right;">Total</th>
+                                            <th style="padding: 5px 8px; text-align: right;">Conformes</th>
+                                            <th style="padding: 5px 8px; text-align: right;">Novedades</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${filasHTML}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    `;
+                })()}
             </div>
             <div style="padding: 12px 20px; background: var(--bg-subtle); border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end; gap: 8px;">
                 ${!esMatriz ? `

@@ -98,7 +98,7 @@ function detectarColumnasMatriz(rawRows) {
 
             // Detección de columnas de Evento (Eve. Médica General, Eve. Turno Enfermería..., etc.)
             if (h.includes("eve") || h.includes("evento")) {
-                if (FEATURE_RIESGO_JURIDICO_ACTIVO && (h.includes("riesgo juridico") || h.includes("juridico"))) {
+                if (h.includes("riesgo juridico") || h.includes("juridico")) {
                     if (colEvento.VMRJ === -1) colEvento.VMRJ = idx;
                 } else if (h.includes("medica general") || h.includes("medicina general") || h.includes("general 2") || (h.includes("medica") && !h.includes("especial"))) {
                     if (colEvento.VM === -1) colEvento.VM = idx;
@@ -584,11 +584,7 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
             ESP: evCols.ESP !== -1 ? parseCantidad(fila[evCols.ESP]) : 0,
         };
 
-        const tieneDatosEvento = [
-            "VM", "VENF",
-            "ENF6", "ENF8", "ENF12", "ENF12N", "ENF24",
-            "CUID6", "CUID8", "CUID12", "CUID12N", "CUID24",
-        ].some((k) => (serviciosEvento[k] || 0) > 0);
+        const tieneDatosEvento = Object.values(serviciosEvento).some((v) => (v || 0) > 0);
 
         const esFilaSoloEvento = paquete === "EVENTO" || (!paqueteRaw && tieneDatosEvento);
 
@@ -903,7 +899,7 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
             paqueteRaw,
             paquete,
             facturarEventoRaw,
-            esFacturarEvento: tieneDatosEvento,
+            esFacturarEvento: esFacturarEventoSi || tieneDatosEvento,
             tieneDatosEvento,
             geriatria,
             cantPaqDiario,
@@ -925,15 +921,37 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
         };
 
         if (documento) {
-            const claveDocPaq = `${documento}_${paquete || (esFacturarEventoSi ? "EVENTO" : "SIN_PAQUETE")}`;
-            if (!pacientesPorDocYPaquete.has(claveDocPaq)) {
-                pacientesPorDocYPaquete.set(claveDocPaq, pacienteObj);
-            } else {
-                const previo = pacientesPorDocYPaquete.get(claveDocPaq);
-                pacienteObj.errores.push(
-                    `Fila duplicada para el mismo documento y paquete (ya presente en Fila ${previo.filaExcel}).`
-                );
-                pacienteObj.valido = false;
+            if (paquete) {
+                const claveDocPaq = `${documento}_${paquete}`;
+                if (!pacientesPorDocYPaquete.has(claveDocPaq)) {
+                    pacientesPorDocYPaquete.set(claveDocPaq, pacienteObj);
+                } else {
+                    const previo = pacientesPorDocYPaquete.get(claveDocPaq);
+                    pacienteObj.errores.push(
+                        `Fila duplicada para el mismo documento y paquete (ya presente en Fila ${previo.filaExcel}).`
+                    );
+                    pacienteObj.valido = false;
+                }
+            }
+
+            if (tieneDatosEvento || esFacturarEventoSi) {
+                const claveDocEvento = `${documento}_EVENTO`;
+                if (!pacientesPorDocYPaquete.has(claveDocEvento)) {
+                    pacientesPorDocYPaquete.set(claveDocEvento, pacienteObj);
+                } else if (!paquete) {
+                    const previo = pacientesPorDocYPaquete.get(claveDocEvento);
+                    pacienteObj.errores.push(
+                        `Fila duplicada para el mismo documento en Evento (ya presente en Fila ${previo.filaExcel}).`
+                    );
+                    pacienteObj.valido = false;
+                }
+            }
+
+            if (!paquete && !tieneDatosEvento && !esFacturarEventoSi) {
+                const claveSinPaq = `${documento}_SIN_PAQUETE`;
+                if (!pacientesPorDocYPaquete.has(claveSinPaq)) {
+                    pacientesPorDocYPaquete.set(claveSinPaq, pacienteObj);
+                }
             }
 
             if (!pacientesPorDoc.has(documento)) {
@@ -1005,17 +1023,23 @@ export function buscarPacienteEnMatriz(datosMatriz, documento, paquete) {
         return null;
     }
 
-    // 2. Si es EVENTO o no se especificó paquete (o es "auto"), buscar por documento
-    if (paquete === "EVENTO" && datosMatriz.pacientesList) {
-        const docSoloDigitos = docNorm.replace(/\D/g, "");
-        // Priorizar la fila que tenga servicios de evento o Facturar por evento = SI
-        const matchEvento = datosMatriz.pacientesList.find(
-            (p) =>
-                p.documento &&
-                (p.documento === docNorm || (docSoloDigitos && p.documento.replace(/\D/g, "") === docSoloDigitos)) &&
-                (p.esFacturarEvento || Object.values(p.serviciosEvento || {}).some((v) => v > 0))
-        );
-        if (matchEvento) return matchEvento;
+    // 2. Si es EVENTO, buscar ESTRICTAMENTE programación de Evento (nunca mezclar con filas solo de Paquete)
+    if (paquete === "EVENTO") {
+        const claveEvento = `${docNorm}_EVENTO`;
+        if (datosMatriz.pacientesPorDocYPaquete && datosMatriz.pacientesPorDocYPaquete.has(claveEvento)) {
+            return datosMatriz.pacientesPorDocYPaquete.get(claveEvento);
+        }
+        if (datosMatriz.pacientesList) {
+            const docSoloDigitos = docNorm.replace(/\D/g, "");
+            const matchEvento = datosMatriz.pacientesList.find(
+                (p) =>
+                    p.documento &&
+                    (p.documento === docNorm || (docSoloDigitos && p.documento.replace(/\D/g, "") === docSoloDigitos)) &&
+                    (p.esFacturarEvento || Object.values(p.serviciosEvento || {}).some((v) => v > 0))
+            );
+            if (matchEvento) return matchEvento;
+        }
+        return null;
     }
 
     // 2. Si no se especificó paquete (o es "auto"), buscar por documento

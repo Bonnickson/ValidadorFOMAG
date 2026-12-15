@@ -26,6 +26,60 @@ export function contieneDocumento(textoNorm, nroDocumento) {
 }
 
 /**
+ * Verifica si el texto normalizado contiene un código de paquete (ej. CPF1102),
+ * tolerando espacios insertados por OCR (ej. "CPF 1102") y confusiones clásicas
+ * de caracteres en texto pequeño (1/I/L, 0/O/Q, 5/S, 8/B, 2/Z).
+ */
+export function contieneCodigoPaquete(textoNorm, codigoPaquete) {
+    if (!textoNorm || !codigoPaquete) return false;
+    const codigoUpper = String(codigoPaquete).trim().toUpperCase();
+    if (!codigoUpper) return false;
+
+    if (textoNorm.includes(codigoUpper)) return true;
+
+    const codigoSinEspacios = codigoUpper.replace(/\s+/g, "");
+    const textoSinEspacios = textoNorm.replace(/\s+/g, "");
+    if (codigoSinEspacios.length >= 4 && textoSinEspacios.includes(codigoSinEspacios)) {
+        return true;
+    }
+
+    // Construir regex tolerante a confusiones OCR manteniendo estricta distinción entre códigos distintos
+    const mapaOcrDigito = {
+        "0": "[0ODQ]",
+        "1": "[1IL|!]",
+        "2": "[2Z]",
+        "3": "[3SB8]",
+        "5": "[5S]",
+        "6": "[6G]",
+        "8": "[8B]",
+    };
+    const mapaOcrLetra = {
+        "C": "[CG]",
+        "F": "(?:F[TI1]?|P|E|R)",
+        "O": "[O0]",
+        "I": "[I1L]",
+        "L": "[L1I]",
+        "S": "[S5]",
+        "B": "[B8]",
+    };
+
+    const patron = [...codigoSinEspacios]
+        .map((ch) => {
+            if (mapaOcrDigito[ch]) return mapaOcrDigito[ch];
+            if (mapaOcrLetra[ch]) return mapaOcrLetra[ch];
+            return escapeRegExp(ch);
+        })
+        .join("\\s*");
+
+    try {
+        const regex = new RegExp(patron, "i");
+        return regex.test(textoNorm);
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Normaliza texto para búsqueda:
  * - Remueve diacríticos / tildes
  * - Reemplaza toda variedad de guiones (en-dash –, em-dash —, minus −, hyphen -) y signos por espacios
