@@ -340,10 +340,26 @@ export function aplicarFiltros(elements = {}, state = {}) {
     }
 
 /**
- * Copia todos los errores visibles en la tabla con el formato:
- * Responsable - Documento - Paquete - Servicio - Archivo - Error
+ * Extrae el nombre del archivo PDF desde el texto del error o desde pdfsPorServicio.
  */
-export async function copiarTodosErroresVisibles(resultadosGlobales) {
+function extraerArchivoDeError(err, r, servicioKey, fallback = "N/A") {
+    const fileMatch = err.match(/\b([0-9A-Za-z_-]+(?:\s+[0-9A-Za-z_-]+)?\.pdf)\b/i);
+    if (fileMatch) return fileMatch[1];
+    const pdfs = r?.pdfsPorServicio?.[servicioKey] || {};
+    const pdfKeys = Object.keys(pdfs);
+    if (pdfKeys.length > 0) return pdfKeys.join(", ");
+    if (servicioKey === "General" && r?.pdfs) {
+        const genKeys = Object.keys(r.pdfs);
+        if (genKeys.length > 0) return genKeys.join(", ");
+    }
+    return fallback;
+}
+
+/**
+ * Recopila todos los errores y alertas visibles en la tabla (excluyendo los omitidos con el ojito).
+ * @returns {Array<Object>}
+ */
+export function obtenerErroresVisibles(resultadosGlobales) {
     const tablaBody = document.querySelector("#tabla tbody");
     const carpetasVisibles = new Set();
 
@@ -361,70 +377,99 @@ export async function copiarTodosErroresVisibles(resultadosGlobales) {
         Object.keys(resultadosGlobales).forEach((c) => carpetasVisibles.add(c));
     }
 
-    if (carpetasVisibles.size === 0) {
-        mostrarToastCopia("No hay expedientes con errores visibles");
-        return;
-    }
+    const items = [];
+    if (carpetasVisibles.size === 0) return items;
 
-    const lineas = [];
+    const esOmitido = (r, texto) =>
+        Boolean(r.erroresOmitidos && (r.erroresOmitidos.has(texto) || r.erroresOmitidos.has(texto.trim())));
 
     carpetasVisibles.forEach((carpeta) => {
         const r = resultadosGlobales && resultadosGlobales[carpeta]
             ? resultadosGlobales[carpeta]
-            : Object.values(resultadosGlobales || {}).find(item => item.carpetaNombre === carpeta || item.nroDocumento === carpeta);
+            : Object.values(resultadosGlobales || {}).find(
+                (item) => item.carpetaNombre === carpeta || item.nroDocumento === carpeta
+            );
 
         if (!r) return;
 
-        const pkg = r?.tipoPaquete || r?.tipo || (document.getElementById("tipoPaquete") ? document.getElementById("tipoPaquete").value : "CPF1108");
-        const doc = r?.nroDocumento || carpeta;
-        const resp = r?.auditor || r?.datosMatriz?.nombre || "";
-        const prefijo = resp ? `${resp} - ${doc} - ${pkg}` : `${pkg} - ${doc}`;
+        const pkg = (
+            r?.tipoPaquete ||
+            r?.tipo ||
+            (document.getElementById("tipoPaquete") ? document.getElementById("tipoPaquete").value : "CPF1108")
+        ).trim();
+        const doc = (r?.nroDocumento || carpeta || "").trim();
+        const resp = (r?.auditor || r?.datosMatriz?.nombre || "Sin nombre").trim();
+        const prefijo = `${resp} - ${doc} - ${pkg}`;
 
-        // 1. Errores generales / de paquete
-        const errsGen = [...(r.errores || []), ...(r.erroresPorServicio?.["General"] || [])]
-            .filter((err) => !(r.erroresOmitidos && (r.erroresOmitidos.has(err) || r.erroresOmitidos.has(err.trim()))));
-        const alertsGen = [...(r.alertas || []), ...(r.alertasPorServicio?.["General"] || [])]
-            .filter((alt) => !(r.erroresOmitidos && (r.erroresOmitidos.has(alt) || r.erroresOmitidos.has(alt.trim()))));
-        const todosGen = [...new Set([...errsGen, ...alertsGen])];
+        const registrarItem = (texto, tipo, servicioCodigo, servicioNombre, fallbackArchivo) => {
+            const detalle = texto.trim();
+            const archivo = extraerArchivoDeError(detalle, r, servicioCodigo, fallbackArchivo);
+            const { tipo: categoria } = clasificarErrorResumen(detalle);
+            items.push({
+                responsable: resp,
+                documento: doc,
+                carpeta,
+                paquete: pkg,
+                servicio: servicioNombre,
+                servicioCodigo,
+                archivo,
+                tipo,
+                categoria: categoria || "Otros",
+                detalle,
+                lineaTexto: `${prefijo} - ${servicioNombre} - ${archivo} - ${detalle}`,
+            });
+        };
 
-        todosGen.forEach((err) => {
-            const fileMatch = err.match(/\b([0-9A-Za-z_-]+(?:\s+[0-9A-Za-z_-]+)?\.pdf)\b/i);
-            const archivo = fileMatch ? fileMatch[1] : (r.pdfsPorServicio?.["General"] ? Object.keys(r.pdfsPorServicio["General"]).join(", ") : "2 PAQ.pdf");
-            lineas.push(`${prefijo} - 📦 Paquete - ${archivo} - ${err.trim()}`);
+        // 1. Errores y alertas generales / de paquete
+        const errsGen = [...new Set([...(r.errores || []), ...(r.erroresPorServicio?.["General"] || [])])]
+            .filter((err) => !esOmitido(r, err));
+        const alertsGen = [...new Set([...(r.alertas || []), ...(r.alertasPorServicio?.["General"] || [])])]
+            .filter((alt) => !esOmitido(r, alt));
+
+        const errGenSet = new Set(errsGen.map((e) => e.trim()));
+        errsGen.forEach((err) => registrarItem(err, "Error", "General", "📦 Paquete", "2 PAQ.pdf"));
+        alertsGen.forEach((alt) => {
+            if (!errGenSet.has(alt.trim())) {
+                registrarItem(alt, "Alerta", "General", "📦 Paquete", "2 PAQ.pdf");
+            }
         });
 
-        // 2. Errores por servicio
+        // 2. Errores y alertas por servicio
         const servicios = [...(r.servicios || [])];
         servicios.forEach((s) => {
             if (s === "General") return;
             const sNombre = SERVICIOS_NOMBRES[s] || s;
-            const errs = (r.erroresPorServicio?.[s] || [])
-                .filter((err) => !(r.erroresOmitidos && (r.erroresOmitidos.has(err) || r.erroresOmitidos.has(err.trim()))));
-            const alerts = (r.alertasPorServicio?.[s] || [])
-                .filter((alt) => !(r.erroresOmitidos && (r.erroresOmitidos.has(alt) || r.erroresOmitidos.has(alt.trim()))));
-            const all = [...new Set([...errs, ...alerts])];
+            const errs = [...new Set(r.erroresPorServicio?.[s] || [])].filter((err) => !esOmitido(r, err));
+            const alerts = [...new Set(r.alertasPorServicio?.[s] || [])].filter((alt) => !esOmitido(r, alt));
 
-            all.forEach((err) => {
-                const fileMatch = err.match(/\b([0-9A-Za-z_-]+(?:\s+[0-9A-Za-z_-]+)?\.pdf)\b/i);
-                let archivo = fileMatch ? fileMatch[1] : "";
-                if (!archivo) {
-                    const pdfs = r.pdfsPorServicio?.[s] || {};
-                    const pdfKeys = Object.keys(pdfs);
-                    archivo = pdfKeys.length > 0 ? pdfKeys.join(", ") : "N/A";
+            const errSet = new Set(errs.map((e) => e.trim()));
+            errs.forEach((err) => registrarItem(err, "Error", s, sNombre, "N/A"));
+            alerts.forEach((alt) => {
+                if (!errSet.has(alt.trim())) {
+                    registrarItem(alt, "Alerta", s, sNombre, "N/A");
                 }
-                lineas.push(`${prefijo} - ${sNombre} - ${archivo} - ${err.trim()}`);
             });
         });
     });
 
-    if (lineas.length === 0) {
+    return items;
+}
+
+/**
+ * Copia todos los errores visibles en la tabla con el formato:
+ * Responsable - Documento - Paquete - Servicio - Archivo - Error
+ */
+export async function copiarTodosErroresVisibles(resultadosGlobales) {
+    const items = obtenerErroresVisibles(resultadosGlobales);
+
+    if (items.length === 0) {
         mostrarToastCopia("No se encontraron errores en los expedientes visibles");
         return;
     }
 
-    const textoFinal = lineas.join("\n");
+    const textoFinal = items.map((i) => i.lineaTexto).join("\n");
     await copiarTextoAlPortapapeles(textoFinal);
-    mostrarToastCopia(`${lineas.length} errores copiados`);
+    mostrarToastCopia(`${items.length} errores copiados`);
 
     const btn = document.getElementById("btnCopiarTodosErrores");
     if (btn) {

@@ -64,6 +64,7 @@ import {
     cargarXLSX,
     exportarXLSX,
     exportarResumenErroresXLSX,
+    exportarErroresVisiblesXLSX,
     exportarFomagEvento,
 } from "./services/excelExportService.js";
 import { exportarCertificadoPDF } from "./services/pdfExportService.js";
@@ -1536,6 +1537,11 @@ if (ordenarTablaSelect) {
 const btnCopiarTodos = document.getElementById("btnCopiarTodosErrores");
 if (btnCopiarTodos) {
     btnCopiarTodos.addEventListener("click", () => copiarTodosErroresVisibles(todosLosResultados));
+}
+
+const btnDescargarErroresExcel = document.getElementById("btnDescargarErroresExcel");
+if (btnDescargarErroresExcel) {
+    btnDescargarErroresExcel.addEventListener("click", () => exportarErroresVisiblesXLSX(todosLosResultados));
 }
 
 if (grupoFiltroEstado) {

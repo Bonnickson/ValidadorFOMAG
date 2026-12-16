@@ -497,7 +497,8 @@ function renderPaqueteFilas(
     trHeader.setAttribute("data-carpeta", carpeta);
     trHeader.setAttribute("data-documento", r.nroDocumento || carpeta);
     trHeader.setAttribute("data-paquete", r.tipoPaquete || "");
-    trHeader.setAttribute("data-responsable", r.auditor || r.datosMatriz?.nombre || "");
+    const responsableNombre = (r.auditor || r.datosMatriz?.nombre || "Sin nombre").trim();
+    trHeader.setAttribute("data-responsable", responsableNombre);
     trHeader.classList.add("paquete-row", "paquete-doc-header-row", grupoClase, "grupo-inicio");
     
     // Estado general del lote
@@ -528,9 +529,7 @@ function renderPaqueteFilas(
         trHeader.setAttribute("data-es-matriz", "true");
     }
 
-    const auditorBadgeHTML = r.auditor 
-        ? `<div class="auditor-tag" style="font-size:9.5px; font-weight:700; color:var(--text-muted); background:var(--bg-subtle); border:1px solid var(--border-subtle); padding:1px 5px; border-radius:3px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="Auditor / Carpeta raíz: ${r.auditor}">👤 ${r.auditor}</div>`
-        : "";
+    const auditorBadgeHTML = `<div class="auditor-tag" style="font-size:9.5px; font-weight:700; color:var(--text-muted); background:var(--bg-subtle); border:1px solid var(--border-subtle); padding:1px 5px; border-radius:3px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="Auditor / Responsable: ${responsableNombre}">👤 ${responsableNombre}</div>`;
 
     const nombreLimpio = (r.carpetaNombre || carpeta)
         .replace(/\s*\([^)]*CPF\w*[^)]*\)/gi, "")
@@ -612,7 +611,7 @@ function renderPaqueteFilas(
         tr.setAttribute("data-carpeta", carpeta);
         tr.setAttribute("data-documento", r.nroDocumento || carpeta);
         tr.setAttribute("data-paquete", r.tipoPaquete || "");
-        tr.setAttribute("data-responsable", r.auditor || r.datosMatriz?.nombre || "");
+        tr.setAttribute("data-responsable", responsableNombre);
         tr.setAttribute("data-servicio", s);
         if (esMatrizVirtual) {
             tr.setAttribute("data-es-matriz", "true");

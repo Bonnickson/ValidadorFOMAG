@@ -149,12 +149,7 @@ export async function validarPDF(
             }
         };
 
-        // Si el archivo es de evoluciones (5.pdf) y no se detectaron fechas digitales o su texto está corrupto (Type 3),
-        // activar OCR sobre todas las páginas para rescatar todas las fechas clínicas
-        const numArchivoInicial = file.name.match(/^(\d+) /)?.[1];
-        if (numArchivoInicial === "5" && (fechas.length === 0 || tieneTextoCorrupto(texto))) {
-            await asegurarOCR(nroDocumento, pdf.numPages, true, false);
-        }
+        const esArchivo2 = /^2(?:\s|\.|$)/i.test(file.name);
 
         resultados[carpeta].fechas.push(...fechas);
 
@@ -274,7 +269,7 @@ export async function validarPDF(
         })();
 
         if (debeValidarNumero) {
-            if (!contieneDocumento(textoPlanoNorm, nroDocumento)) {
+            if (esArchivo2 && !contieneDocumento(textoPlanoNorm, nroDocumento)) {
                 await asegurarOCR(nroDocumento, Math.min(pdf.numPages, 4));
             }
 
@@ -345,8 +340,8 @@ export async function validarPDF(
                 }
             }
 
-            // Si no se encontró el texto, intentar con OCR
-            if (!textoEncontrado) {
+            // Si no se encontró el texto, intentar con OCR solo si es el archivo 2
+            if (!textoEncontrado && esArchivo2) {
                 await asegurarOCR();
                 for (const buscar of textosABuscar) {
                     const buscarNorm = normalizeForSearch(buscar);

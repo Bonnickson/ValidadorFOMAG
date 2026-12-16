@@ -893,16 +893,14 @@ async function validarPDFPaquete(
             }
         };
 
-        // Si el archivo es de evoluciones (5.pdf) y no se detectaron fechas digitales o su texto está corrupto (Type 3),
-        // activar OCR sobre todas las páginas para rescatar todas las fechas clínicas
-        const numArchivoInicial = file.name.match(/^(\d+) /)?.[1];
-        if (numArchivoInicial === "5" && (fechas.length === 0 || tieneTextoCorrupto(texto))) {
-            await asegurarOCR(nroDocumento, pdf.numPages, true, false);
-        }
+        const esArchivo2 = /^2(?:\s|\.|$)/i.test(file.name);
 
         reportar("Validando documento, fechas, periodo y firmas...");
 
-        // Determinar si es archivo "2 paq.pdf" (solo para fomag, o los nuevos)
+        // Determinar si es paquete de aplicación de medicamentos y si es archivo "2 paq.pdf"
+        const esEvento = tipoPaquete === "EVENTO";
+        const paqueteCanonico = normalizarCodigoPaquete(tipoPaquete);
+        const esPaqueteAplicacion = !esEvento && (CODIGOS_APLICACION.has(tipoPaquete) || ["CPF1102", "CPF1103", "CPF1104"].includes(paqueteCanonico));
         const esPaquete = file.name.toLowerCase().includes("paq.pdf") || file.name.toLowerCase().includes("paq");
         const numArchivo = file.name.match(/^(\d+) /)?.[1];
 
@@ -912,7 +910,7 @@ async function validarPDFPaquete(
             (numArchivo === "2" || numArchivo === "5") &&
             servicio !== "PAQ"
         ) {
-            if (!contieneDocumento(textoPlanoNorm, nroDocumento)) {
+            if (esArchivo2 && !contieneDocumento(textoPlanoNorm, nroDocumento)) {
                 await asegurarOCR(nroDocumento, Math.min(pdf.numPages, 4));
             }
 
@@ -1143,8 +1141,8 @@ async function validarPDFPaquete(
                     }
                 }
 
-                // Si no se encontró el texto, intentar OCR
-                if (!textoEncontrado) {
+                // Si no se encontró el texto, intentar OCR solo si es el archivo 2
+                if (!textoEncontrado && esArchivo2) {
                     await asegurarOCR();
                     for (const buscar of textosABuscar) {
                         const buscarNorm = normalizeForSearch(buscar);
@@ -1427,16 +1425,6 @@ async function validarArchivo3(
 
         const docNorm = normalizeForSearch(nroDocumento).replace(/[\s.]/g, "");
         let textoSinEspacios = textoNorm.replace(/[\s.]/g, "");
-
-        // Si no contiene el documento o está vacío, probar OCR
-        if ((docNorm && !textoSinEspacios.includes(docNorm)) || textoNorm.length < 20) {
-            const textoOCR = await extraerTextoOCRDePDF(pdf, Math.min(pdf.numPages, 3), nroDocumento, false, true, reportar);
-            if (textoOCR && textoOCR.trim().length > 0) {
-                texto = (texto + " " + textoOCR).trim();
-                textoNorm = normalizeForSearch(texto);
-                textoSinEspacios = textoNorm.replace(/[\s.]/g, "");
-            }
-        }
 
         reportar("Verificando afiliado ADRES...");
 

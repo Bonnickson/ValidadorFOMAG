@@ -1,4 +1,6 @@
 import * as XLSX from "https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs";
+import { obtenerErroresVisibles } from "../ui/filterManager.js";
+import { mostrarToastCopia } from "../utils/clipboardUtils.js";
 
 /**
  * Carga dinámica de la librería XLSX con CDN de fallback si no está cargada
@@ -529,4 +531,219 @@ export function exportarFomagEvento(resultados) {
             }, 2500);
         }
     }, 100);
+}
+
+/**
+ * Calcula anchos de columna automáticos acotados para que las hojas de Excel sean legibles.
+ */
+function ajustarAnchosColumnas(rows, maxAncho = 65, minAncho = 10) {
+    if (!rows || rows.length === 0) return [];
+    const numCols = Math.max(...rows.map((r) => r.length));
+    const cols = [];
+    for (let c = 0; c < numCols; c++) {
+        let maxLen = minAncho;
+        for (const row of rows) {
+            const val = row[c] != null ? String(row[c]) : "";
+            if (val.length + 2 > maxLen) {
+                maxLen = val.length + 2;
+            }
+        }
+        cols.push({ wch: Math.min(maxLen, maxAncho) });
+    }
+    return cols;
+}
+
+/**
+ * Exporta a Excel los errores y alertas visibles (excluyendo los omitidos con el ojito),
+ * organizado en 4 hojas: Resumen General, Por Responsable, Por Paquete y Servicio, y Detalle de Errores.
+ */
+export function exportarErroresVisiblesXLSX(resultadosGlobales) {
+    const items = obtenerErroresVisibles(resultadosGlobales);
+
+    if (items.length === 0) {
+        mostrarToastCopia("No hay errores visibles para descargar");
+        return;
+    }
+
+    const totalHallazgos = items.length;
+    const totalErrores = items.filter((i) => i.tipo === "Error").length;
+    const totalAlertas = items.filter((i) => i.tipo === "Alerta").length;
+    const expedientesUnicos = new Set(items.map((i) => i.carpeta));
+    const responsablesUnicos = new Set(items.map((i) => i.responsable));
+    const paquetesUnicos = new Set(items.map((i) => i.paquete));
+
+    const ahora = new Date();
+    const fechaLegible = ahora.toLocaleString("es-CO");
+
+    // 1. Hoja: Resumen General
+    const porCategoria = new Map();
+    items.forEach((i) => {
+        const entry = porCategoria.get(i.categoria) || {
+            categoria: i.categoria,
+            errores: 0,
+            alertas: 0,
+            total: 0,
+            expedientes: new Set(),
+        };
+        if (i.tipo === "Error") entry.errores++;
+        else entry.alertas++;
+        entry.total++;
+        entry.expedientes.add(i.carpeta);
+        porCategoria.set(i.categoria, entry);
+    });
+
+    const categoriasOrdenadas = [...porCategoria.values()].sort((a, b) => b.total - a.total);
+
+    const resumenRows = [
+        ["REPORTE DE ERRORES VISIBLES - VALIDADOR FOMAG"],
+        ["Generado el", fechaLegible],
+        ["Nota", "Incluye únicamente los expedientes y hallazgos visibles (excluye los omitidos con el ojito)."],
+        [],
+        ["INDICADORES GENERALES", "Valor"],
+        ["Expedientes con novedades visibles", expedientesUnicos.size],
+        ["Total hallazgos visibles", totalHallazgos],
+        ["Total Errores", totalErrores],
+        ["Total Alertas", totalAlertas],
+        ["Responsables involucrados", responsablesUnicos.size],
+        ["Paquetes distintos", paquetesUnicos.size],
+        [],
+        ["RESUMEN POR TIPO DE HALLAZGO", "Cantidad", "Porcentaje"],
+        ["Error", totalErrores, `${((totalErrores / totalHallazgos) * 100).toFixed(1)}%`],
+        ["Alerta", totalAlertas, `${((totalAlertas / totalHallazgos) * 100).toFixed(1)}%`],
+        [],
+        ["RESUMEN POR CATEGORÍA DE HALLAZGO", "Errores", "Alertas", "Total Hallazgos", "Expedientes Afectados", "% del Total"],
+        ...categoriasOrdenadas.map((c) => [
+            c.categoria,
+            c.errores,
+            c.alertas,
+            c.total,
+            c.expedientes.size,
+            `${((c.total / totalHallazgos) * 100).toFixed(1)}%`,
+        ]),
+    ];
+
+    // 2. Hoja: Por Responsable
+    const porResponsable = new Map();
+    items.forEach((i) => {
+        const entry = porResponsable.get(i.responsable) || {
+            responsable: i.responsable,
+            expedientes: new Set(),
+            errores: 0,
+            alertas: 0,
+            total: 0,
+            servicios: new Set(),
+        };
+        entry.expedientes.add(i.carpeta);
+        if (i.tipo === "Error") entry.errores++;
+        else entry.alertas++;
+        entry.total++;
+        entry.servicios.add(i.servicio);
+        porResponsable.set(i.responsable, entry);
+    });
+
+    const respOrdenados = [...porResponsable.values()].sort((a, b) => b.total - a.total);
+    const respRows = [
+        ["Responsable", "Expedientes con Novedades", "Errores", "Alertas", "Total Hallazgos", "% del Total", "Servicios Afectados"],
+        ...respOrdenados.map((r) => [
+            r.responsable,
+            r.expedientes.size,
+            r.errores,
+            r.alertas,
+            r.total,
+            `${((r.total / totalHallazgos) * 100).toFixed(1)}%`,
+            [...r.servicios].join(", "),
+        ]),
+        [
+            "TOTAL GENERAL",
+            expedientesUnicos.size,
+            totalErrores,
+            totalAlertas,
+            totalHallazgos,
+            "100.0%",
+            "",
+        ],
+    ];
+
+    // 3. Hoja: Por Paquete y Servicio
+    const porPaqueteServicio = new Map();
+    items.forEach((i) => {
+        const key = `${i.paquete}|||${i.servicio}`;
+        const entry = porPaqueteServicio.get(key) || {
+            paquete: i.paquete,
+            servicio: i.servicio,
+            expedientes: new Set(),
+            errores: 0,
+            alertas: 0,
+            total: 0,
+        };
+        entry.expedientes.add(i.carpeta);
+        if (i.tipo === "Error") entry.errores++;
+        else entry.alertas++;
+        entry.total++;
+        porPaqueteServicio.set(key, entry);
+    });
+
+    const paqServOrdenados = [...porPaqueteServicio.values()].sort(
+        (a, b) => a.paquete.localeCompare(b.paquete) || b.total - a.total
+    );
+    const paqServRows = [
+        ["Paquete", "Servicio", "Expedientes Afectados", "Errores", "Alertas", "Total Hallazgos"],
+        ...paqServOrdenados.map((p) => [
+            p.paquete,
+            p.servicio,
+            p.expedientes.size,
+            p.errores,
+            p.alertas,
+            p.total,
+        ]),
+    ];
+
+    // 4. Hoja: Detalle de Errores
+    const itemsOrdenados = [...items].sort(
+        (a, b) =>
+            a.responsable.localeCompare(b.responsable) ||
+            a.documento.localeCompare(b.documento) ||
+            a.servicio.localeCompare(b.servicio)
+    );
+    const detalleRows = [
+        ["#", "Responsable", "Documento / Paciente", "Carpeta", "Paquete", "Servicio", "Archivo", "Tipo", "Categoría", "Detalle del Hallazgo"],
+        ...itemsOrdenados.map((i, idx) => [
+            idx + 1,
+            i.responsable,
+            i.documento,
+            i.carpeta,
+            i.paquete,
+            i.servicio,
+            i.archivo,
+            i.tipo,
+            i.categoria,
+            i.detalle,
+        ]),
+    ];
+
+    const wb = XLSX.utils.book_new();
+
+    const wsResumen = XLSX.utils.aoa_to_sheet(resumenRows);
+    wsResumen["!cols"] = ajustarAnchosColumnas(resumenRows, 50, 14);
+    wsResumen["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }];
+    XLSX.utils.book_append_sheet(wb, wsResumen, "Resumen General");
+
+    const wsResp = XLSX.utils.aoa_to_sheet(respRows);
+    wsResp["!cols"] = ajustarAnchosColumnas(respRows, 50, 14);
+    wsResp["!autofilter"] = { ref: `A1:G${respRows.length - 1}` };
+    XLSX.utils.book_append_sheet(wb, wsResp, "Por Responsable");
+
+    const wsPaqServ = XLSX.utils.aoa_to_sheet(paqServRows);
+    wsPaqServ["!cols"] = ajustarAnchosColumnas(paqServRows, 45, 14);
+    wsPaqServ["!autofilter"] = { ref: `A1:F${paqServRows.length}` };
+    XLSX.utils.book_append_sheet(wb, wsPaqServ, "Por Paquete y Servicio");
+
+    const wsDetalle = XLSX.utils.aoa_to_sheet(detalleRows);
+    wsDetalle["!cols"] = ajustarAnchosColumnas(detalleRows, 75, 8);
+    wsDetalle["!autofilter"] = { ref: `A1:J${detalleRows.length}` };
+    XLSX.utils.book_append_sheet(wb, wsDetalle, "Detalle de Errores");
+
+    const fechaArchivo = ahora.toISOString().slice(0, 16).replace(/[:T]/g, "-");
+    XLSX.writeFile(wb, `Errores_Visibles_${fechaArchivo}.xlsx`);
+    mostrarToastCopia(`Excel descargado (${totalHallazgos} hallazgos visibles)`);
 }

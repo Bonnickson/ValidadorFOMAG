@@ -133,8 +133,8 @@ export async function copiarHallazgosCompletos(event, carpeta, resultadosGlobale
 
         const pkg = r?.tipoPaquete || r?.tipo || (document.getElementById("tipoPaquete") ? document.getElementById("tipoPaquete").value : "CPF1108");
         const doc = r?.nroDocumento || carpeta || "";
-        const resp = r?.auditor || r?.datosMatriz?.nombre || "";
-        const prefijo = resp ? `${resp} - ${doc} - ${pkg}` : `${pkg} - ${doc}`;
+        const resp = (r?.auditor || r?.datosMatriz?.nombre || "Sin nombre").trim();
+        const prefijo = `${resp} - ${doc} - ${pkg}`;
         
         const lineas = [];
 
@@ -210,7 +210,7 @@ export async function copiarErrorIndividual(event, carpeta, servicioKey, errorTe
                 ? Object.values(resultadosGlobales).find(item => item.carpetaNombre === carpeta || item.nroDocumento === carpeta)
                 : null);
 
-        const responsable = (r?.auditor || r?.datosMatriz?.nombre || "N/A").trim();
+        const responsable = (r?.auditor || r?.datosMatriz?.nombre || "Sin nombre").trim();
         const documento = (r?.nroDocumento || carpeta || "").trim();
         const paquete = (r?.tipoPaquete || r?.tipo || (document.getElementById("tipoPaquete") ? document.getElementById("tipoPaquete").value : "CPF1108") || "N/A").trim();
         
