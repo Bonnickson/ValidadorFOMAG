@@ -2207,9 +2207,9 @@ export function mostrarModalPrevalidacionMatriz(matrizData, registrosOmitidosSet
                     </div>
 
                     <!-- 3. Terapias con Desglose y Suma -->
-                    <div class="pserv-group">
+                    <div class="pserv-group pserv-group-terapias">
                         <span class="pserv-group-title">Terapias:</span>
-                        <div class="pserv-group-items">
+                        <div class="pserv-group-items pserv-group-items-terapias">
                             <span class="pserv-tag ter-total ${clsTerTotal}">Total: ${p.totalTerapias}</span>
                             <div class="pserv-tag ter-detail">${terapiasDetalleChips}</div>
                         </div>

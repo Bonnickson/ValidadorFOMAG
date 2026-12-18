@@ -285,6 +285,31 @@ const REGLAS_ARCHIVO_2_FOMAG = {
         igualarConFechas: true,
         extraerNumero: true,
     },
+    CUI6: {
+        debeContener: ["SERVICIO DE CUIDADOR POR 6 HORAS", "ATENCION POR CUIDADOR", "CUIDADOR 6 HORAS", "CUIDADOR"],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
+    CUI8: {
+        debeContener: ["SERVICIO DE CUIDADOR POR 8 HORAS", "ATENCION POR CUIDADOR", "CUIDADOR 8 HORAS", "CUIDADOR"],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
+    CUI12: {
+        debeContener: ["SERVICIO DE CUIDADOR POR 12 HORAS", "ATENCION POR CUIDADOR", "CUIDADOR 12 HORAS", "CUIDADOR"],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
+    CUI12N: {
+        debeContener: ["SERVICIO DE CUIDADOR POR 12 HORAS", "ATENCION POR CUIDADOR", "CUIDADOR 12 HORAS NOCTURNAS", "CUIDADOR"],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
+    CUI24: {
+        debeContener: ["SERVICIO DE CUIDADOR POR 24 HORAS", "ATENCION POR CUIDADOR", "CUIDADOR 24 HORAS", "CUIDADOR"],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
     NUT: {
         debeContener: "ATENCION (VISITA) DOMICILIARIA, POR NUTRICION Y DIETETICA",
         igualarConFechas: true,
@@ -437,6 +462,56 @@ const REGLAS_ARCHIVO_2_NUEVA_EPS = {
         igualarConFechas: true,
         extraerNumero: true,
     },
+    CUI6: {
+        debeContener: [
+            "SERVICIO DE CUIDADOR POR 6 HORAS",
+            "ATENCION POR CUIDADOR",
+            "CUIDADOR 6 HORAS",
+            "AD0197",
+        ],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
+    CUI8: {
+        debeContener: [
+            "SERVICIO DE CUIDADOR POR 8 HORAS",
+            "ATENCION POR CUIDADOR",
+            "CUIDADOR 8 HORAS",
+            "AD0198",
+        ],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
+    CUI12: {
+        debeContener: [
+            "SERVICIO DE CUIDADOR POR 12 HORAS",
+            "ATENCION POR CUIDADOR",
+            "CUIDADOR 12 HORAS",
+            "AD0199",
+        ],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
+    CUI12N: {
+        debeContener: [
+            "SERVICIO DE CUIDADOR POR 12 HORAS",
+            "ATENCION POR CUIDADOR",
+            "CUIDADOR 12 HORAS NOCTURNAS",
+            "AD0199",
+        ],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
+    CUI24: {
+        debeContener: [
+            "SERVICIO DE CUIDADOR POR 24 HORAS",
+            "ATENCION POR CUIDADOR",
+            "CUIDADOR 24 HORAS",
+            "AD0200",
+        ],
+        igualarConFechas: true,
+        extraerNumero: true,
+    },
 };
 
 // ========================================
@@ -543,11 +618,11 @@ export function obtenerReglasPaquete(convenio) {
         ENF12: { "2.pdf": reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.ENF12 },
         ENF12N: { "2.pdf": reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.ENF12 },
         ENF24: { "2.pdf": reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.ENF12 },
-        CUI6: { "2.pdf": reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.ENF12 },
-        CUI8: { "2.pdf": reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.ENF12 },
-        CUI12: { "2.pdf": reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.ENF12 },
-        CUI12N: { "2.pdf": reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.ENF12 },
-        CUI24: { "2.pdf": reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.ENF12 },
+        CUI6: { "2.pdf": reglas2Paquete.CUI6 || reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.CUI6 },
+        CUI8: { "2.pdf": reglas2Paquete.CUI8 || reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.CUI8 },
+        CUI12: { "2.pdf": reglas2Paquete.CUI12 || reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.CUI12 },
+        CUI12N: { "2.pdf": reglas2Paquete.CUI12N || reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.CUI12N },
+        CUI24: { "2.pdf": reglas2Paquete.CUI24 || reglas2Paquete.ENF12, "5.pdf": reglas5Paquete.CUI24 },
         NUT: { "2.pdf": reglas2Paquete.NUT, "5.pdf": reglas5Paquete.NUT },
         VENF: { "2.pdf": reglas2Paquete.ENF, "5.pdf": reglas5Paquete.VENF },
     };

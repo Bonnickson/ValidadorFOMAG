@@ -976,20 +976,7 @@ td.missing {
 
 .alerta-item:hover .btn-copy-error-single,
 .alerta-item:hover .btn-info-error {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    border: none;
-    background: transparent;
-    color: var(--text-muted, #94a3b8);
-    cursor: help;
-    padding: 0;
-    border-radius: 50%;
     opacity: 0.75;
-    transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
-    flex-shrink: 0;
 }
 
 .btn-info-error:hover {
@@ -1049,20 +1036,7 @@ td.missing {
 
 .error-item:hover .btn-copy-error-single,
 .error-item:hover .btn-info-error {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    border: none;
-    background: transparent;
-    color: var(--text-muted, #94a3b8);
-    cursor: help;
-    padding: 0;
-    border-radius: 50%;
     opacity: 0.75;
-    transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
-    flex-shrink: 0;
 }
 
 .btn-info-error:hover {
@@ -6232,6 +6206,26 @@ body.theme-dark .fila-excel-raw-cell.has-val {
     align-items: center;
     gap: 3px;
     flex-wrap: wrap;
+}
+
+.pserv-group.pserv-group-terapias {
+    align-items: center;
+}
+
+.pserv-group.pserv-group-terapias .pserv-group-items-terapias {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.pserv-group.pserv-group-terapias .pserv-tag.ter-total,
+.pserv-group.pserv-group-terapias .pserv-tag.ter-detail {
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .pserv-tag {

@@ -374,7 +374,7 @@ export function diagnosticarArchivoNoPermitido(nombreArchivo) {
 
     const limpio = String(nombreArchivo).trim();
     if (!/\.pdf$/i.test(limpio)) {
-        return `${baseMsg} (solo se permiten archivos .pdf)`;
+        return `${baseMsg} (solo archivos .pdf)`;
     }
 
     const sinExt = limpio
@@ -402,7 +402,7 @@ export function diagnosticarArchivoNoPermitido(nombreArchivo) {
             const cSrv = (matchCopia[2] || "").toLowerCase();
             if ((cNum === "3" && !cSrv) || (cSrv && setCodigosValidos.has(cSrv))) {
                 const sugerido = cSrv ? `${cNum} ${cSrv.toUpperCase()}` : cNum;
-                return `${baseMsg} (parece tener un sufijo de copia o duplicado; debe llamarse exactamente "${sugerido}")`;
+                return `${baseMsg} (quitar sufijo de copia; usar "${sugerido}")`;
             }
         }
     }
@@ -413,20 +413,20 @@ export function diagnosticarArchivoNoPermitido(nombreArchivo) {
         const srvInv = matchInvertido[1].toLowerCase();
         const numInv = matchInvertido[2];
         if (setCodigosValidos.has(srvInv)) {
-            return `${baseMsg} (el número de soporte debe ir primero: "${numInv} ${srvInv.toUpperCase()}")`;
+            return `${baseMsg} (el número va primero: "${numInv} ${srvInv.toUpperCase()}")`;
         }
     }
 
     const matchPrefijo = sinExt.match(/^(\d+)\s*[-_.\s]*(.*)$/i);
     if (!matchPrefijo) {
         if (/^(?:adres|fosyga|ruaf|bdua)/i.test(sinExt)) {
-            return `${baseMsg} (el soporte ADRES debe nombrarse únicamente "3")`;
+            return `${baseMsg} (ADRES debe llamarse "3")`;
         }
         const sinExtCompacto = sinExt.replace(/[\s_-]+/g, "").toLowerCase();
         if (setCodigosValidos.has(sinExtCompacto)) {
-            return `${baseMsg} (falta el número de soporte al inicio, ej: "2 ${sinExtCompacto.toUpperCase()}", "4 ${sinExtCompacto.toUpperCase()}" o "5 ${sinExtCompacto.toUpperCase()}")`;
+            return `${baseMsg} (falta número inicial: 2, 4 o 5)`;
         }
-        return `${baseMsg} (falta el número de soporte al inicio: 2, 3, 4, 5 o 6)`;
+        return `${baseMsg} (falta prefijo: 2, 3, 4, 5 o 6)`;
     }
 
     const num = matchPrefijo[1];
@@ -435,31 +435,31 @@ export function diagnosticarArchivoNoPermitido(nombreArchivo) {
     const restoCompacto = restoLower.replace(/[\s_-]+/g, "");
 
     if (num === "1") {
-        return `${baseMsg} (no se usa prefijo "1"; los soportes válidos inician en 2, 3, 4, 5 o 6)`;
+        return `${baseMsg} (prefijo "1" inválido; usar 2, 3, 4, 5 o 6)`;
     }
     if (!["2", "3", "4", "5", "6"].includes(num)) {
-        return `${baseMsg} (prefijo "${num}" inválido; solo se permiten 2, 3, 4, 5 o 6)`;
+        return `${baseMsg} (prefijo "${num}" inválido; usar 2-6)`;
     }
 
     // Prefijo sin servicio
     if (!restoCompacto) {
         if (num === "6") {
-            return `${baseMsg} (el soporte 6 requiere código, ej: "6 OM")`;
+            return `${baseMsg} (falta código, ej: "6 OM")`;
         }
-        return `${baseMsg} (falta indicar el código del servicio después del "${num}", ej: "${num} PAQ", "${num} VM", "${num} TF")`;
+        return `${baseMsg} (falta servicio, ej: "${num} PAQ", "${num} VM")`;
     }
 
     // 2. Archivo 3 (ADRES) con texto adicional
     if (num === "3") {
-        return `${baseMsg} (el soporte ADRES debe llamarse únicamente "3")`;
+        return `${baseMsg} (ADRES debe llamarse solo "3")`;
     }
 
     // 3. Paquete mal escrito: pq, pqt, paqe, paquete, cpf1108, e890190, 1108
     if (/^(?:pq|pqt|paqe|paquet|paquete|paq\w*)$/.test(restoCompacto) && restoCompacto !== "paq") {
-        return `${baseMsg} (para paquete debe llamarse "${num} PAQ")`;
+        return `${baseMsg} (debe ser "${num} PAQ")`;
     }
     if (num === "2" && /^(?:cpf\d+|e89\d+|110\d+|1225|cronico)$/.test(restoCompacto)) {
-        return `${baseMsg} (no debe llevar el código del paquete; para autorización de paquete debe llamarse "2 PAQ")`;
+        return `${baseMsg} (sin código de paquete; usar "2 PAQ")`;
     }
 
     // 4. Cuidador escrito como CUID... o con "H" / "HS" / "HRS" al final (ej: cuid12, cui12h, cuid12nh, cui12hrs)
@@ -470,18 +470,18 @@ export function diagnosticarArchivoNoPermitido(nombreArchivo) {
         const teniaD = restoCompacto.startsWith("cuid");
         const teniaH = /(?:h|hs|hrs|hora|horas)$/.test(restoCompacto);
         if (teniaD && teniaH) {
-            return `${baseMsg} (el código es "CUI" sin "D" y sin "H" al final; debe ser "${sugerido}")`;
+            return `${baseMsg} (sin "D" ni "H"; usar "${sugerido}")`;
         }
         if (teniaD) {
-            return `${baseMsg} (el código de cuidador es "CUI" sin "D"; debe ser "${sugerido}")`;
+            return `${baseMsg} (sin "D"; usar "${sugerido}")`;
         }
         if (teniaH) {
-            return `${baseMsg} (sobra la "H" de horas al final; debe ser "${sugerido}")`;
+            return `${baseMsg} (sobra la "H"; usar "${sugerido}")`;
         }
-        return `${baseMsg} (formato correcto: "${sugerido}")`;
+        return `${baseMsg} (debe ser "${sugerido}")`;
     }
     if (/^cui(?:d(?:ador)?)?$/.test(restoCompacto)) {
-        return `${baseMsg} (debe indicar las horas del turno: "${num} CUI6", "${num} CUI8", "${num} CUI12", "${num} CUI12N" o "${num} CUI24")`;
+        return `${baseMsg} (faltan horas: "${num} CUI6/8/12/12N/24")`;
     }
 
     // 5. Enfermería con "H" / "HS" / "HRS" o variaciones (ej: enf12h, enf 12, enf12nh, aux12h)
@@ -490,17 +490,17 @@ export function diagnosticarArchivoNoPermitido(nombreArchivo) {
         const [, horas, noc] = matchEnf;
         const sugerido = `${num} ENF${horas}${noc.toUpperCase()}`;
         if (/(?:h|hs|hrs|hora|horas)$/.test(restoCompacto)) {
-            return `${baseMsg} (sobra la "H" de horas al final; debe ser "${sugerido}")`;
+            return `${baseMsg} (sobra la "H"; usar "${sugerido}")`;
         }
-        return `${baseMsg} (formato correcto: "${sugerido}")`;
+        return `${baseMsg} (debe ser "${sugerido}")`;
     }
     if (/^(?:enfermer|auxiliar|aux)/.test(restoCompacto)) {
-        return `${baseMsg} (use el código corto: "${num} ENF" o "${num} ENF12" según el turno)`;
+        return `${baseMsg} (usar "${num} ENF" o "${num} ENF12")`;
     }
 
     // 6. Aplicación de medicamentos mal escrita (ej: apli, aplic, aplicacion, dosis, med)
     if (/^(?:apli|aplic|aplicacion|apl\d+|dosis|medicamento)$/.test(restoCompacto)) {
-        return `${baseMsg} (para aplicación de medicamentos debe ser "${num} APL")`;
+        return `${baseMsg} (debe ser "${num} APL")`;
     }
 
     // 7. Reglas por palabras clave / nombres largos de servicios
@@ -519,13 +519,13 @@ export function diagnosticarArchivoNoPermitido(nombreArchivo) {
     ];
     for (const { re, code } of reglasPalabras) {
         if (re.test(restoLower) || re.test(restoCompacto)) {
-            return `${baseMsg} (código no válido; posible nombre correcto: "${num} ${code}")`;
+            return `${baseMsg} (posible: "${num} ${code}")`;
         }
     }
 
     // 8. Código válido pero sin espacio, con guiones, espacios múltiples o caracteres extra
     if (setCodigosValidos.has(restoCompacto)) {
-        return `${baseMsg} (debe separarse con un solo espacio: "${num} ${restoCompacto.toUpperCase()}")`;
+        return `${baseMsg} (agregar espacio: "${num} ${restoCompacto.toUpperCase()}")`;
     }
 
     // 9. Búsqueda inteligente por similitud (Levenshtein <= 2) contra códigos válidos
@@ -540,7 +540,7 @@ export function diagnosticarArchivoNoPermitido(nombreArchivo) {
         }
     }
     if (mejorCodigo) {
-        return `${baseMsg} (posible error de escritura; ¿quisiste decir "${num} ${mejorCodigo.toUpperCase()}"?)`;
+        return `${baseMsg} (¿quisiste decir "${num} ${mejorCodigo.toUpperCase()}"?)`;
     }
 
     return baseMsg;

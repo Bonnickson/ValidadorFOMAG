@@ -749,6 +749,16 @@ function validarNuevoPaquete(
     }
 
     const tienePaq = nombres.some(n => n.toLowerCase() === "2 paq.pdf");
+    const servEventoMatriz = resultados[carpeta]?.datosMatriz?.serviciosEvento || {};
+    const esServicioEnEventosMatriz = (srv) => {
+        const s = String(srv || "").toUpperCase();
+        if ((servEventoMatriz[s] || 0) > 0) return true;
+        if (s.startsWith("CUI")) {
+            const claveCuid = s.replace(/^CUI(?!D)/, "CUID");
+            if ((servEventoMatriz[claveCuid] || 0) > 0) return true;
+        }
+        return false;
+    };
 
     if (esEvento) {
         // En Nueva EPS, los eventos (excepto cuando el único servicio es VM) requieren 5 VM y 6 OM (o con horas: 5 VM12, 6 OM12, 6 VM12)
@@ -791,11 +801,11 @@ function validarNuevoPaquete(
         }
     } else {
         // Archivos requeridos por servicio para PAQUETE
-        // Validar que NO haya "2 [servicio].pdf"
+        // Validar que NO haya "2 [servicio].pdf", salvo que ese servicio esté programado como evento en la matriz
         for (const servicio of serviciosReales) {
             const servicioLower = servicio.toLowerCase();
             const num2Individual = `2 ${servicioLower}.pdf`;
-            if (nombres.some(n => n.toLowerCase() === num2Individual)) {
+            if (!esServicioEnEventosMatriz(servicio) && nombres.some(n => n.toLowerCase() === num2Individual)) {
                 resultados[carpeta].errores.push(`Archivo no permitido: ${num2Individual} (Todo se valida desde el 2 PAQ)`);
             }
         }
@@ -823,8 +833,8 @@ function validarNuevoPaquete(
         resultados[carpeta].erroresPorServicio[servicio] ||= [];
         resultados[carpeta].exitosPorServicio[servicio] ||= [];
 
-        // Si es evento y tiene 2 [servicio].pdf, registrar el badge del 2
-        if (esEvento) {
+        // Si es evento o el servicio está programado como evento en la matriz y tiene 2 [servicio].pdf, registrar el badge del 2
+        if (esEvento || esServicioEnEventosMatriz(servicio)) {
             const existe2 = nombres.some(n => n.toLowerCase() === `2 ${servicio.toLowerCase()}.pdf`);
             if (existe2) {
                 resultados[carpeta].pdfsPorServicio[servicio]["2"] = "✔";
@@ -1471,10 +1481,15 @@ async function validarArchivo3(
 
         // 2. Si es Nueva EPS, validar texto "Nueva EPS" y estado "ACTIVO" (alerta si está "INACTIVO")
         if (convenio === "nueva-eps") {
-            let contieneNuevaEps = textoNorm.includes("NUEVA EPS") || textoNorm.includes("NUEVAEPS");
+            const detectarNuevaEps = (norm, sinEspacios) => {
+                if (norm.includes("NUEVA EPS") || sinEspacios.includes("NUEVAEPS")) return true;
+                // Tolerar cortes de palabra y confusiones OCR frecuentes en tablas ADRES
+                return /N[UV]E[VW][A4]E[PF][S5$]/.test(sinEspacios);
+            };
+            let contieneNuevaEps = detectarNuevaEps(textoNorm, textoSinEspacios);
             if (!contieneNuevaEps) {
                 await asegurarOCR("NUEVA EPS", Math.min(pdf.numPages, 4));
-                contieneNuevaEps = textoNorm.includes("NUEVA EPS") || textoNorm.includes("NUEVAEPS");
+                contieneNuevaEps = detectarNuevaEps(textoNorm, textoSinEspacios);
             }
             if (!contieneNuevaEps) {
                 resultados[carpeta].erroresPorServicio["General"].push('3.pdf: No se encontró "Nueva EPS"');

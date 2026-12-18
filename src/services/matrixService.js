@@ -279,6 +279,20 @@ function parseCantidad(val) {
 }
 
 /**
+ * Verifica si el valor de una celda es un número entero estrictamente mayor a 0
+ */
+function esEnteroPositivoValido(val) {
+    if (val === null || val === undefined) return false;
+    if (typeof val === "number") {
+        return Number.isFinite(val) && Number.isInteger(val) && val > 0;
+    }
+    const str = String(val).trim();
+    if (!str || !/^\d+$/.test(str)) return false;
+    const num = Number(str);
+    return Number.isInteger(num) && num > 0;
+}
+
+/**
  * Construye una matriz virtual de una sola fila a partir de texto copiado/pegado
  * (TSV separado por tabulaciones o CSV delimitado por comas/punto y coma).
  * @param {string} textoFila
@@ -604,9 +618,15 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
         const psi = omitidas.has("PSI") ? 0 : parseCantidad(fila[columnasDetectadas.PSI]);
 
         // Parsear datos de paquete diario y aplicación de medicamento (APL)
-        const cantPaqDiario = (omitidas.has("CANT_PAQ_DIARIO") || columnasDetectadas.CANT_PAQ_DIARIO === -1)
-            ? 0
-            : parseCantidad(fila[columnasDetectadas.CANT_PAQ_DIARIO]);
+        const colCantDiarioExiste = columnasDetectadas.CANT_PAQ_DIARIO !== -1;
+        const cantPaqDiarioRaw = colCantDiarioExiste ? fila[columnasDetectadas.CANT_PAQ_DIARIO] : undefined;
+        const cantPaqDiarioEsValido =
+            colCantDiarioExiste &&
+            !omitidas.has("CANT_PAQ_DIARIO") &&
+            esEnteroPositivoValido(cantPaqDiarioRaw);
+        const cantPaqDiario = cantPaqDiarioEsValido
+            ? (typeof cantPaqDiarioRaw === "number" ? cantPaqDiarioRaw : Number(String(cantPaqDiarioRaw).trim()))
+            : (colCantDiarioExiste && !omitidas.has("CANT_PAQ_DIARIO") ? parseCantidad(cantPaqDiarioRaw) : 0);
         const apl1 = (omitidas.has("APL_1") || columnasDetectadas.APL_1_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_1_DOSIS]);
         const apl2 = (omitidas.has("APL_2") || columnasDetectadas.APL_2_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_2_DOSIS]);
         const apl3 = (omitidas.has("APL_3") || columnasDetectadas.APL_3_DOSIS === -1) ? 0 : parseCantidad(fila[columnasDetectadas.APL_3_DOSIS]);
@@ -688,6 +708,11 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
             // Si el código de paquete no está parametrizado en el sistema, solo indicar ese error y no inventar ni exigir reglas por defecto
             erroresFila.push(`Paquete ${paquete}: Código de paquete no parametrizado en el sistema.`);
         } else if (esPaqueteMedicamento) {
+            // Validar obligatoriedad de 'Cant Paquete Diario' (entero > 0)
+            if (!cantPaqDiarioEsValido) {
+                erroresFila.push(`${paquete}: Falta la cantidad diaria en 'Cant Paquete Diario' (debe ser un entero > 0)`);
+            }
+
             // Regla específica para paquetes de medicamentos (CPF1102-1104 / E890167-169):
             // Solo requiere 1 VM, 1 ENF y APL (según dosis y Cant Paquete Diario)
             if (vm < 1) {
@@ -761,10 +786,14 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
             }
 
             // Validar 'Cant Paquete Diario':
-            // En paquetes diarios (como CPF1225 o EC890290) es válido registrar días y NO va ligado a otra columna.
+            // En paquetes diarios (como CPF1225 o EC890290) es obligatorio un número entero > 0.
             // En paquetes mensuales no debe marcarse Cant Paquete Diario.
             const esPaqueteDiario = CODIGOS_DIARIOS.has(paquete) || paqueteCanonico === "CPF1225";
-            if (!esPaqueteDiario && cantPaqDiario > 0) {
+            if (esPaqueteDiario) {
+                if (!cantPaqDiarioEsValido) {
+                    erroresFila.push(`${paquete}: Falta la cantidad diaria en 'Cant Paquete Diario' (debe ser un entero > 0)`);
+                }
+            } else if (cantPaqDiario > 0) {
                 erroresFila.push(`${paquete}: Es paquete mensual, no debe registrar 'Cant Paquete Diario' (tiene ${cantPaqDiario})`);
             }
 
