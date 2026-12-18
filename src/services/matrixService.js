@@ -294,34 +294,32 @@ export function construirMatrizDesdeFilaPegada(textoFila) {
         throw new Error("No se detectó ninguna línea de datos en el texto pegado.");
     }
 
-    // Tomar la primera línea (o si pegaron encabezado + fila, la fila con datos)
-    let lineaDatos = lineas[0];
-    if (lineas.length > 1) {
-        // Si la primera línea parece encabezado (ej. incluye 'Documento' o 'Tipo'), tomamos la segunda
-        const l0Norm = normalizarEncabezado(lineas[0]);
+    // Filtrar líneas de datos (saltar la primera si es encabezado)
+    let lineasDatos = [...lineas];
+    if (lineasDatos.length > 1) {
+        const l0Norm = normalizarEncabezado(lineasDatos[0]);
         if (l0Norm.includes("documento") || l0Norm.includes("tipo doc") || l0Norm.includes("paciente")) {
-            lineaDatos = lineas[1];
+            lineasDatos = lineasDatos.slice(1);
         }
     }
 
-    // Detectar delimitador (tabulación o punto y coma o coma)
-    let celdas = [];
-    if (lineaDatos.includes("\t")) {
-        celdas = lineaDatos.split("\t");
-    } else if (lineaDatos.includes(";")) {
-        celdas = lineaDatos.split(";");
-    } else if (lineaDatos.includes(",")) {
-        celdas = lineaDatos.split(",");
-    } else {
-        // Intento con múltiples espacios
-        celdas = lineaDatos.split(/\s{2,}/);
-    }
+    const parsearLinea = (linea) => {
+        let celdas = [];
+        if (linea.includes("\t")) {
+            celdas = linea.split("\t");
+        } else if (linea.includes(";")) {
+            celdas = linea.split(";");
+        } else if (linea.includes(",")) {
+            celdas = linea.split(",");
+        } else {
+            celdas = linea.split(/\s{2,}/);
+        }
+        return celdas.map(c => String(c ?? "").trim());
+    };
 
-    // Limpiar espacios en cada celda
-    celdas = celdas.map(c => String(c ?? "").trim());
-
-    if (celdas.length < 2) {
-        throw new Error("La fila pegada debe contener al menos las columnas de Tipo Doc y Documento.");
+    const filasParseadas = lineasDatos.map(parsearLinea).filter(c => c.length >= 2);
+    if (filasParseadas.length === 0) {
+        throw new Error("Cada fila pegada debe contener al menos las columnas de Tipo Doc y Documento.");
     }
 
     // Encabezados oficiales de la matriz
@@ -375,13 +373,15 @@ export function construirMatrizDesdeFilaPegada(textoFila) {
 
     const headerRow1 = [...headerRow0];
 
-    // Si la fila pegada tiene menos columnas que el header, rellenamos con vacíos
-    const filaCompleta = [...celdas];
-    while (filaCompleta.length < headerRow0.length) {
-        filaCompleta.push("");
-    }
+    const filasCompletas = filasParseadas.map((celdas) => {
+        const filaCompleta = [...celdas];
+        while (filaCompleta.length < headerRow0.length) {
+            filaCompleta.push("");
+        }
+        return filaCompleta;
+    });
 
-    return [headerRow0, headerRow1, filaCompleta];
+    return [headerRow0, headerRow1, ...filasCompletas];
 }
 
 /**
@@ -680,7 +680,10 @@ export function parsearMatriz(rawRows, columnasOmitidasSet = null) {
         const esPaqueteMedicamento = CODIGOS_APLICACION.has(paquete) || ["CPF1102", "CPF1103", "CPF1104"].includes(paqueteCanonico);
 
         if (esFilaSoloEvento) {
-            // En evento no se validan reglas de paquete
+            // En evento no se validan reglas de paquete, pero debe tener al menos un evento asignado
+            if (!tieneDatosEvento) {
+                erroresFila.push("Sin paquete ni eventos: No tiene paquete ni eventos asignados en la matriz");
+            }
         } else if (paquete && paquete !== "EVENTO" && !esPaqueteParametrizado) {
             // Si el código de paquete no está parametrizado en el sistema, solo indicar ese error y no inventar ni exigir reglas por defecto
             erroresFila.push(`Paquete ${paquete}: Código de paquete no parametrizado en el sistema.`);

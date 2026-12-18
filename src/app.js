@@ -852,7 +852,7 @@ async function procesarLoteArchivos(archivosLista) {
                 resultados[carpetaKey].erroresPorServicio["General"] =
                     resultados[carpetaKey].erroresPorServicio["General"] || [];
                 resultados[carpetaKey].erroresPorServicio["General"].push(
-                    `El paciente ${carpeta} NO se encuentra programado en la matriz cargada.`
+                    `El paciente ${carpeta} no está en la matriz cargada.`
                 );
             }
 
@@ -992,8 +992,8 @@ async function procesarLoteArchivos(archivosLista) {
                         resultados[carpetaVirtual].servicios.add("General");
 
                         const mensajeError = paqueteAsignado === "SIN_PAQUETE"
-                            ? `No se encontró carpeta de soportes y el paciente ${doc} no tiene paquete asignado en la matriz.`
-                            : `No se encontró carpeta de soportes PDF (${paqueteAsignado}) para el documento ${doc} programado en la matriz.`;
+                            ? `Sin carpeta de soportes (sin paquete en matriz)`
+                            : `Sin carpeta de soportes (${paqueteAsignado})`;
 
                         resultados[carpetaVirtual].erroresPorServicio["General"] = [mensajeError];
 
@@ -1154,6 +1154,12 @@ if (inputMatriz) {
 
 // Botón para pegar una fila individual de matriz
 const btnPegarFilaMatriz = document.getElementById("btnPegarFilaMatriz");
+const btnLimpiarMatrizSidebar = document.getElementById("btnLimpiarMatrizSidebar");
+if (btnLimpiarMatrizSidebar) {
+    btnLimpiarMatrizSidebar.addEventListener("click", () => {
+        limpiarResultados(true);
+    });
+}
 if (btnPegarFilaMatriz) {
     btnPegarFilaMatriz.addEventListener("click", async () => {
         const textoPegado = await solicitarFilaMatrizPegadaModal();
@@ -1169,9 +1175,12 @@ if (btnPegarFilaMatriz) {
             columnasOmitidasMatriz = new Set(["GERIATRIA"]);
 
             const resultadoMatriz = parsearMatriz(rawRows, columnasOmitidasMatriz);
-            resultadoMatriz.nombreArchivo = "Fila_Individual_Pegada.xlsx";
+            resultadoMatriz.nombreArchivo = "Filas_Matriz_Pegadas.xlsx";
             datosMatrizGlobal = resultadoMatriz;
 
+            const totalP = resultadoMatriz.diagnosticoGlobal.totalPacientes;
+            const errP = resultadoMatriz.diagnosticoGlobal.pacientesConErrores;
+            const warnP = resultadoMatriz.diagnosticoGlobal.pacientesConAlertas || 0;
             const pac = resultadoMatriz.pacientesList?.[0];
             const docPac = pac ? pac.documento : "Paciente";
             const nomPac = pac ? pac.nombre : "";
@@ -1179,20 +1188,20 @@ if (btnPegarFilaMatriz) {
             // Actualizar Badge en la UI
             if (matrizInfoBadge) {
                 matrizInfoBadge.classList.remove("oculto");
-                matrizNombreArchivo.textContent = `Fila individual (${docPac})`;
-                const totalP = resultadoMatriz.diagnosticoGlobal.totalPacientes;
-                const errP = resultadoMatriz.diagnosticoGlobal.pacientesConErrores;
-                const warnP = resultadoMatriz.diagnosticoGlobal.pacientesConAlertas || 0;
-                const okP = Math.max(0, totalP - errP - warnP);
-                matrizStatsTexto.textContent = warnP > 0
-                    ? `1 paciente (${nomPac || docPac} - con alertas)`
-                    : (errP > 0 ? `1 paciente (${nomPac || docPac} - con novedades)` : `1 paciente (${nomPac || docPac} - conforme)`);
+                matrizNombreArchivo.textContent = totalP === 1 ? `Fila pegada (${docPac})` : `Filas pegadas (${totalP})`;
+                matrizStatsTexto.textContent = totalP === 1
+                    ? (warnP > 0
+                        ? `1 paciente (${nomPac || docPac} - con alertas)`
+                        : (errP > 0 ? `1 paciente (${nomPac || docPac} - con novedades)` : `1 paciente (${nomPac || docPac} - conforme)`))
+                    : `${totalP} pacientes · ${errP} novedades · ${warnP} alertas`;
             }
             if (matrixDropzoneTitle) {
-                matrixDropzoneTitle.textContent = "Fila Individual Cargada ✓";
+                matrixDropzoneTitle.textContent = totalP === 1 ? "Fila Cargada ✓" : `${totalP} Filas Cargadas ✓`;
             }
             if (matrixDropzoneSubtitle) {
-                matrixDropzoneSubtitle.textContent = `${docPac} ${nomPac ? '- ' + nomPac : ''}`;
+                matrixDropzoneSubtitle.textContent = totalP === 1
+                    ? `${docPac} ${nomPac ? '- ' + nomPac : ''}`
+                    : `${totalP} paciente(s) listos para auditar`;
             }
 
             // Mostrar sección de carga de soportes
@@ -1539,6 +1548,82 @@ if (btnCopiarTodos) {
     btnCopiarTodos.addEventListener("click", () => copiarTodosErroresVisibles(todosLosResultados));
 }
 
+const btnToggleOmitirTodos = document.getElementById("btnToggleOmitirTodosErrores");
+if (btnToggleOmitirTodos) {
+    btnToggleOmitirTodos.addEventListener("click", () => {
+        const resultadosLista = Object.values(todosLosResultados || {});
+        if (resultadosLista.length === 0) return;
+
+        const recolectarItems = (r) => {
+            const items = [
+                ...(r.errores || []),
+                ...(r.alertas || []),
+            ];
+            Object.values(r.erroresPorServicio || {}).forEach((arr) => {
+                if (Array.isArray(arr)) items.push(...arr);
+            });
+            Object.values(r.alertasPorServicio || {}).forEach((arr) => {
+                if (Array.isArray(arr)) items.push(...arr);
+            });
+            return items.map((t) => String(t || "").trim()).filter(Boolean);
+        };
+
+        const hayAlgunoSinOmitir = resultadosLista.some((r) => {
+            const omitidos = r.erroresOmitidos || new Set();
+            return recolectarItems(r).some((t) => !omitidos.has(t));
+        });
+
+        resultadosLista.forEach((r) => {
+            if (!r.erroresOmitidos) r.erroresOmitidos = new Set();
+            if (hayAlgunoSinOmitir) {
+                recolectarItems(r).forEach((t) => r.erroresOmitidos.add(t));
+            } else {
+                r.erroresOmitidos.clear();
+            }
+        });
+
+        // Actualizar visualmente todos los ítems en la tabla
+        if (tablaBody) {
+            tablaBody.querySelectorAll(".error-item, .alerta-item").forEach((itemContainer) => {
+                const esAlerta = itemContainer.classList.contains("alerta-item");
+                const omitidoClass = esAlerta ? "alerta-item-omitido" : "error-item-omitido";
+                const iconEl = itemContainer.querySelector(esAlerta ? ".alerta-icon" : ".error-icon");
+                const btn = itemContainer.querySelector(".btn-toggle-error-omitir");
+
+                if (hayAlgunoSinOmitir) {
+                    itemContainer.classList.add(omitidoClass);
+                    if (iconEl) iconEl.textContent = "👁️‍🗨️";
+                    if (btn) {
+                        btn.classList.add("is-omitido");
+                        btn.title = `Restaurar ${esAlerta ? "alerta" : "error"} (incluir en copia)`;
+                    }
+                } else {
+                    itemContainer.classList.remove(omitidoClass);
+                    if (iconEl) iconEl.textContent = esAlerta ? "⚠️" : "";
+                    if (btn) {
+                        btn.classList.remove("is-omitido");
+                        btn.title = `Omitir ${esAlerta ? "alerta" : "error"} (tachar y no incluir al copiar)`;
+                    }
+                }
+            });
+        }
+
+        btnToggleOmitirTodos.classList.toggle("is-all-hidden", hayAlgunoSinOmitir);
+        const spanBtn = btnToggleOmitirTodos.querySelector("span");
+        if (spanBtn) spanBtn.textContent = hayAlgunoSinOmitir ? "Mostrar todos" : "Ocultar todos";
+        btnToggleOmitirTodos.title = hayAlgunoSinOmitir
+            ? "Restaurar todos los errores y alertas para incluirlos al copiar"
+            : "Ocultar todos los errores y alertas del copiar (luego puedes activar solo los que quieras con el ojo individual)";
+
+        actualizarResumen(todosLosResultados, domElements, appState, false, exportarResumenErroresXLSX);
+        mostrarToastCopia(
+            hayAlgunoSinOmitir
+                ? "Todos los errores ocultados del copiar (activa el ojo en los que desees incluir)"
+                : "Todos los errores restaurados para copiar"
+        );
+    });
+}
+
 const btnDescargarErroresExcel = document.getElementById("btnDescargarErroresExcel");
 if (btnDescargarErroresExcel) {
     btnDescargarErroresExcel.addEventListener("click", () => exportarErroresVisiblesXLSX(todosLosResultados));
@@ -1830,7 +1915,7 @@ window.toggleOmitirError = (event, carpeta, servicio, errorTexto) => {
     if (itemContainer) {
         const omitidoClass = esAlerta ? "alerta-item-omitido" : "error-item-omitido";
         const iconClass = esAlerta ? ".alerta-icon" : ".error-icon";
-        const defaultIcon = esAlerta ? "⚠️" : "✕";
+        const defaultIcon = esAlerta ? "⚠️" : "";
 
         if (!estabaOmitido) {
             itemContainer.classList.add(omitidoClass);

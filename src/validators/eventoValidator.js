@@ -150,6 +150,7 @@ export async function validarPDF(
         };
 
         const esArchivo2 = /^2(?:\s|\.|$)/i.test(file.name);
+        const esArchivo3 = /^3(?:\s|\.|$)/i.test(file.name);
 
         resultados[carpeta].fechas.push(...fechas);
 
@@ -269,7 +270,7 @@ export async function validarPDF(
         })();
 
         if (debeValidarNumero) {
-            if (esArchivo2 && !contieneDocumento(textoPlanoNorm, nroDocumento)) {
+            if (!contieneDocumento(textoPlanoNorm, nroDocumento)) {
                 await asegurarOCR(nroDocumento, Math.min(pdf.numPages, 4));
             }
 
@@ -340,9 +341,9 @@ export async function validarPDF(
                 }
             }
 
-            // Si no se encontró el texto, intentar con OCR solo si es el archivo 2
-            if (!textoEncontrado && esArchivo2) {
-                await asegurarOCR();
+            // Si no se encontró el texto, intentar con OCR (sin disparar OCR para fechas)
+            if (!textoEncontrado) {
+                await asegurarOCR(textosABuscar.length === 1 ? textosABuscar[0] : "", Math.min(pdf.numPages, 4));
                 for (const buscar of textosABuscar) {
                     const buscarNorm = normalizeForSearch(buscar);
                     const safe = escapeRegExp(buscarNorm);
@@ -361,8 +362,8 @@ export async function validarPDF(
             if (!textoEncontrado) {
                 const mensajeFalta =
                     textosABuscar.length === 1
-                        ? `${file.name}: no contiene el texto requerido "${textosABuscar[0]}"`
-                        : `${file.name}: no contiene ninguno de los textos requeridos (${textosABuscar
+                        ? `${file.name}: No se encontró "${textosABuscar[0]}"`
+                        : `${file.name}: No se encontró (${textosABuscar
                               .map((t) => `"${t}"`)
                               .join(" o ")})`;
 
@@ -394,9 +395,13 @@ export async function validarPDF(
 
         // Si es archivo 3.pdf en Nueva EPS por evento: validar también "Nueva EPS" y estado "ACTIVO"
         if (file.name === "3.pdf" && convenio === "nueva-eps") {
-            const tieneNuevaEps = textoPlanoNorm.includes("NUEVA EPS") || textoPlanoNorm.includes("NUEVAEPS");
+            let tieneNuevaEps = textoPlanoNorm.includes("NUEVA EPS") || textoPlanoNorm.includes("NUEVAEPS");
             if (!tieneNuevaEps) {
-                resultados[carpeta].errores.push('3.pdf: no contiene el texto "Nueva EPS"');
+                await asegurarOCR("NUEVA EPS", Math.min(pdf.numPages, 4));
+                tieneNuevaEps = textoPlanoNorm.includes("NUEVA EPS") || textoPlanoNorm.includes("NUEVAEPS");
+            }
+            if (!tieneNuevaEps) {
+                resultados[carpeta].errores.push('3.pdf: No se encontró "Nueva EPS"');
                 if (resultados[carpeta].pdfs?.["3.pdf"] !== undefined) {
                     resultados[carpeta].pdfs["3.pdf"] = "❌";
                 }
@@ -405,8 +410,13 @@ export async function validarPDF(
                 resultados[carpeta].exitosPorServicio["General"].push('3.pdf: contiene "Nueva EPS"');
             }
 
-            const tieneInactivo = textoPlanoNorm.includes("INACTIVO") || textoPlanoNorm.includes("INACTIVA");
-            const tieneActivo = textoPlanoNorm.includes("ACTIVO") || textoPlanoNorm.includes("ACTIVA");
+            let tieneInactivo = textoPlanoNorm.includes("INACTIVO") || textoPlanoNorm.includes("INACTIVA");
+            let tieneActivo = textoPlanoNorm.includes("ACTIVO") || textoPlanoNorm.includes("ACTIVA");
+            if (!tieneInactivo && !tieneActivo) {
+                await asegurarOCR("ACTIVO", Math.min(pdf.numPages, 4));
+                tieneInactivo = textoPlanoNorm.includes("INACTIVO") || textoPlanoNorm.includes("INACTIVA");
+                tieneActivo = textoPlanoNorm.includes("ACTIVO") || textoPlanoNorm.includes("ACTIVA");
+            }
 
             if (tieneInactivo) {
                 const alertaInactivo = '3.pdf: afiliado se encuentra en estado "INACTIVO"';
@@ -531,7 +541,7 @@ export async function validarPDF(
                     if (!esVmRequisitoNuevaEps) {
                         // ERROR: autorizaciones < evoluciones
                         resultados[carpeta].erroresPorServicio[servicioKey].push(
-                            `Cant autorizaciones ${cantAuto} < cant evoluciones ${cantHC}`
+                            `Autorizaciones (${cantAuto}) menor que evoluciones (${cantHC})`
                         );
                     }
                 } else {
@@ -541,7 +551,7 @@ export async function validarPDF(
                     resultados[carpeta].alertasPorServicio[servicioKey] =
                         resultados[carpeta].alertasPorServicio[servicioKey] || [];
                     resultados[carpeta].alertasPorServicio[servicioKey].push(
-                        `Cant autorizaciones ${cantAuto} > cant evoluciones ${cantHC}`
+                        `Autorizaciones (${cantAuto}) mayor que evoluciones (${cantHC})`
                     );
                 }
             } else if (cantAuto > 0) {

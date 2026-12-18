@@ -115,11 +115,20 @@ export function mostrarCondicionesPaquete(tipoPaqueteSelect, paqueteCondicionesC
  * Modal Pop-up para Reglas de Paquete
  */
 export function mostrarModalReglasPaquete(paquete) {
-    const pkg = paquete || (document.getElementById("tipoPaquete") ? document.getElementById("tipoPaquete").value : "CPF1108");
-    const estaParametrizado = Boolean(PAQUETES_INFO[pkg]);
-    const infoPaquete = estaParametrizado
-        ? PAQUETES_INFO[pkg]
-        : { nombre: `${pkg} - No parametrizado`, descripcion: "No parametrizado" };
+    const convenioActual = document.getElementById("convenio")?.value || "nueva-eps";
+    const defaultPkg = convenioActual === "fomag" ? "CPF1108" : "E985111";
+    const selVal = document.getElementById("tipoPaquete")?.value || "";
+    let pkg = paquete || (selVal && selVal !== "auto" ? selVal : defaultPkg);
+    if (pkg === "auto") pkg = defaultPkg;
+
+    const esEventoModal = pkg === "EVENTO";
+    const pkgCanonico = normalizarCodigoPaquete(pkg);
+    const estaParametrizado = esEventoModal || Boolean(PAQUETES_INFO[pkg]);
+    const infoPaquete = esEventoModal
+        ? { nombre: "Validación por Evento (Individual)", descripcion: "Servicios por evento fuera de paquete" }
+        : (estaParametrizado
+            ? PAQUETES_INFO[pkg]
+            : { nombre: `${pkg} - No parametrizado`, descripcion: "No parametrizado" });
     const regla = REGLAS_TERAPIAS_PAQUETES[pkg] || { descripcion: "Sin reglas específicas parametrizadas." };
     const tieneRangoTer = regla.permiteTerapias && regla.min !== undefined && regla.max !== undefined && regla.min > 0;
     const minTer = regla.permiteTerapias === false ? 0 : (regla.min || 0);
@@ -147,10 +156,69 @@ export function mostrarModalReglasPaquete(paquete) {
            </div>`
         : "";
 
-    const esPaqueteAplicacion = ["CPF1102", "CPF1103", "CPF1104"].includes(pkg);
-    const dosisTexto = pkg === "CPF1102" ? "1 Dosis diaria" : (pkg === "CPF1103" ? "2 o 3 Dosis diarias" : "4 Dosis diarias");
+    const esPaqueteAplicacion = !esEventoModal && (CODIGOS_APLICACION.has(pkg) || ["CPF1102", "CPF1103", "CPF1104"].includes(pkgCanonico));
+    const esPaliativo = !esEventoModal && pkgCanonico === "CPF1107";
+    const esDiario = !esEventoModal && pkgCanonico === "CPF1225";
+    const dosisTexto = pkgCanonico === "CPF1102" ? "1 Dosis diaria" : (pkgCanonico === "CPF1103" ? "2 o 3 Dosis diarias" : "4 Dosis diarias");
 
-    const tablaModalHTML = esPaqueteAplicacion ? `
+    const fomagPkgs = PAQUETES_SOPORTADOS.filter(c => c.startsWith("CPF"));
+    const nuevaEpsPkgs = PAQUETES_SOPORTADOS.filter(c => !c.startsWith("CPF"));
+    const opcionesSelectorHTML = `
+        <optgroup label="Validación por Evento">
+            <option value="EVENTO" ${esEventoModal ? "selected" : ""}>EVENTO — Validación por Evento (Individual)</option>
+        </optgroup>
+        <optgroup label="Nueva EPS (Paquetes)">
+            ${nuevaEpsPkgs.map(c => `<option value="${c}" ${c === pkg ? "selected" : ""}>${c} — ${(PAQUETES_INFO[c]?.descripcion || PAQUETES_INFO[c]?.nombre || c)}</option>`).join("")}
+        </optgroup>
+        <optgroup label="FOMAG Magisterio (Paquetes)">
+            ${fomagPkgs.map(c => `<option value="${c}" ${c === pkg ? "selected" : ""}>${c} — ${(PAQUETES_INFO[c]?.descripcion || PAQUETES_INFO[c]?.nombre || c)}</option>`).join("")}
+        </optgroup>
+    `;
+
+    const tablaModalHTML = esEventoModal ? `
+        <table>
+            <thead>
+                <tr>
+                    <th>Soporte PDF</th>
+                    <th>Cómo nombrarlo</th>
+                    <th>Obligatoriedad</th>
+                    <th>Qué se valida</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Autorización</strong></td>
+                    <td class="wiki-nowrap"><code>2 [srv].pdf</code> o <code>2 PAQ.pdf</code></td>
+                    <td><span class="wiki-badge-req">Obligatorio</span></td>
+                    <td>Número de documento, servicio y cantidad autorizada igual a las evoluciones.</td>
+                </tr>
+                <tr>
+                    <td><strong>ADRES</strong></td>
+                    <td class="wiki-nowrap"><code>3.pdf</code></td>
+                    <td><span class="wiki-badge-req">Obligatorio Nueva EPS</span></td>
+                    <td>Número de documento, texto <code>"Nueva EPS"</code> y estado <code>"ACTIVO"</code> (alerta si está INACTIVO).</td>
+                </tr>
+                <tr>
+                    <td><strong>Firmas</strong></td>
+                    <td class="wiki-nowrap"><code>4 [srv].pdf</code></td>
+                    <td><span class="wiki-badge-req">Obligatorio</span></td>
+                    <td>Debe tener exactamente <strong>1 página</strong> (excepto VM solo en Nueva EPS sin <code>2 VM.pdf</code>).</td>
+                </tr>
+                <tr>
+                    <td><strong>Evoluciones</strong></td>
+                    <td class="wiki-nowrap"><code>5 [srv].pdf</code></td>
+                    <td><span class="wiki-badge-req">Obligatorio</span></td>
+                    <td>Documento, texto del servicio y fechas/cantidad iguales a la matriz y autorizaciones.</td>
+                </tr>
+                <tr>
+                    <td><strong>Complementarios</strong></td>
+                    <td class="wiki-nowrap"><code>5 VM.pdf</code> y <code>6 OM.pdf</code></td>
+                    <td><span class="wiki-badge-enf">Obligatorio Nueva EPS</span></td>
+                    <td>Requeridos en evento Nueva EPS (excepto cuando el único servicio es VM). En FOMAG son opcionales.</td>
+                </tr>
+            </tbody>
+        </table>
+    ` : (esPaqueteAplicacion ? `
         <table>
             <thead>
                 <tr>
@@ -177,7 +245,7 @@ export function mostrarModalReglasPaquete(paquete) {
                     <td><span class="wiki-badge-req">Obligatorio fijo</span></td>
                     <td class="wiki-nowrap" style="text-align:center;">1</td>
                     <td class="wiki-nowrap" style="text-align:center;">1</td>
-                    <td>Exactamente 1 valoración de enfermería (ENF).</td>
+                    <td>Exactamente 1 valoración de enfermería (ENF). No admite VENF.</td>
                 </tr>
                 <tr>
                     <td>3. Aplicación</td>
@@ -185,7 +253,7 @@ export function mostrarModalReglasPaquete(paquete) {
                     <td><span class="wiki-badge-req">Obligatorio (${dosisTexto})</span></td>
                     <td class="wiki-nowrap" style="text-align:center;">1</td>
                     <td class="wiki-nowrap" style="text-align:center;">Según dosis</td>
-                    <td>Programado en columna '${dosisTexto.replace(" diaria", "").replace(" diarias", "")}' de la matriz, igual a 'Cant Paquete Diario' y verificado en 5 apl.pdf.</td>
+                    <td>Programado en columna '${dosisTexto.replace(" diaria", "").replace(" diarias", "")}' de la matriz, igual a 'Cant Paquete Diario' y verificado en <code>5 APL.pdf</code>.</td>
                 </tr>
             </tbody>
         </table>
@@ -206,17 +274,17 @@ export function mostrarModalReglasPaquete(paquete) {
                     <td>1. Médica</td>
                     <td class="wiki-nowrap"><code>VM</code></td>
                     <td><span class="wiki-badge-req">Obligatorio fijo</span></td>
-                    <td class="wiki-nowrap" style="text-align:center;">${(pkg === "CPF1107" || pkg === "CPF1225") ? 2 : 1}</td>
-                    <td class="wiki-nowrap" style="text-align:center;">${(pkg === "CPF1107" || pkg === "CPF1225") ? 2 : 1}</td>
-                    <td>Exactamente ${(pkg === "CPF1107" || pkg === "CPF1225") ? "2 valoraciones médicas" : "1 valoración médica"}.</td>
+                    <td class="wiki-nowrap" style="text-align:center;">${(esPaliativo || esDiario) ? 2 : 1}</td>
+                    <td class="wiki-nowrap" style="text-align:center;">${(esPaliativo || esDiario) ? 2 : 1}</td>
+                    <td>Exactamente ${(esPaliativo || esDiario) ? "2 valoraciones médicas" : "1 valoración médica"}.</td>
                 </tr>
                 <tr>
                     <td>2. Enfermería</td>
-                    <td class="wiki-nowrap">${pkg === "CPF1107" ? "<code>ENF</code>" : "<code>VENF</code>, <code>ENF</code>"}</td>
-                    <td><span class="wiki-badge-enf">${pkg === "CPF1107" ? "Obligatorio fijo" : "Obligatorio (mín. 1)"}</span></td>
-                    <td class="wiki-nowrap" style="text-align:center;">${pkg === "CPF1107" ? 4 : 1}</td>
-                    <td class="wiki-nowrap" style="text-align:center;">${pkg === "CPF1107" ? 4 : "1 c/u"}</td>
-                    <td>${pkg === "CPF1107" ? "Exactamente 4 valoraciones de auxiliar de enfermería (ENF)." : "Válido <code>1 VENF</code>, <code>1 ENF</code> o ambos (<code>1 + 1</code>)."}</td>
+                    <td class="wiki-nowrap">${esPaliativo ? "<code>ENF</code>" : "<code>VENF</code>, <code>ENF</code>"}</td>
+                    <td><span class="wiki-badge-enf">${esPaliativo ? "Obligatorio fijo" : "Obligatorio (mín. 1)"}</span></td>
+                    <td class="wiki-nowrap" style="text-align:center;">${esPaliativo ? 4 : 1}</td>
+                    <td class="wiki-nowrap" style="text-align:center;">${esPaliativo ? 4 : "1 c/u"}</td>
+                    <td>${esPaliativo ? "Exactamente 4 valoraciones de auxiliar de enfermería (ENF). VENF en 0." : "Válido <code>1 VENF</code>, <code>1 ENF</code> o ambos (<code>1 + 1</code>)."}</td>
                 </tr>
                 <tr>
                     <td>3. Complementario</td>
@@ -234,12 +302,38 @@ export function mostrarModalReglasPaquete(paquete) {
                     <td class="wiki-nowrap" style="text-align:center;">${maxTer}</td>
                     <td>${regla.descripcion} (suma total de terapias).</td>
                 </tr>
+                ${esDiario ? `
+                <tr>
+                    <td>5. Paq. Diario</td>
+                    <td class="wiki-nowrap"><code>DÍAS</code></td>
+                    <td><span class="wiki-badge-opt">Diario</span></td>
+                    <td class="wiki-nowrap" style="text-align:center;">1</td>
+                    <td class="wiki-nowrap" style="text-align:center;">31</td>
+                    <td>Registra días en 'Cant Paquete Diario' según programación.</td>
+                </tr>` : ""}
             </tbody>
         </table>
+    `);
+
+    const nomenclaturaHTML = esEventoModal ? `
+        <div style="margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--bg-subtle); border:1px solid var(--border-subtle); font-size:11.5px; line-height:1.45;">
+            <strong style="display:block; margin-bottom:4px; color:var(--text-pure);">📁 Cómo nombrar carpetas y archivos en Evento:</strong>
+            <div>• <strong>Carpeta:</strong> Número de documento del paciente (ej. <code>12345678</code>).</div>
+            <div>• <strong>Siglas de servicio (<code>[srv]</code>):</strong> <code>vm</code>, <code>venf</code>, <code>enf</code>, <code>tf</code>, <code>tr</code>, <code>trs</code>, <code>fon</code>, <code>to</code>, <code>nut</code>, <code>ts</code>, <code>psi</code>, <code>enf6</code>, <code>enf8</code>, <code>enf12</code>, <code>enf12n</code>, <code>enf24</code>, <code>cuid6</code>, <code>cuid8</code>, <code>cuid12</code>, <code>cuid12n</code>, <code>cuid24</code>.</div>
+            <div>• <strong>Ejemplos:</strong> <code>2 tf.pdf</code>, <code>3.pdf</code> (ADRES Nueva EPS), <code>4 tf.pdf</code>, <code>5 tf.pdf</code>, <code>5 vm.pdf</code>, <code>6 om.pdf</code>.</div>
+        </div>
+    ` : `
+        <div style="margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--bg-subtle); border:1px solid var(--border-subtle); font-size:11.5px; line-height:1.45;">
+            <strong style="display:block; margin-bottom:4px; color:var(--text-pure);">📁 Soportes PDF obligatorios y cómo nombrarlos:</strong>
+            <div>• <strong>Carpeta del paciente:</strong> Número de documento (ej. <code>12345678</code>).</div>
+            <div>• <strong><code>2 PAQ.pdf</code>:</strong> Obligatorio. Debe contener el código <code>${pkg}</code> (no se permiten <code>2 [srv].pdf</code> individuales en paquete).</div>
+            <div>• <strong><code>3.pdf</code> (ADRES):</strong> <strong>Obligatorio en Nueva EPS</strong>. Debe contener el documento, texto <code>"Nueva EPS"</code> y estado <code>"ACTIVO"</code>.</div>
+            <div>• <strong><code>4 [srv].pdf</code> y <code>5 [srv].pdf</code>:</strong> Firmas (1 pág.) y evoluciones por cada servicio programado (ej. <code>4 vm.pdf</code>, <code>5 vm.pdf</code>, <code>4 tf.pdf</code>, <code>5 tf.pdf</code>, <code>5 apl.pdf</code>).</div>
+        </div>
     `;
 
     backdrop.innerHTML = `
-        <div class="modal-rules-card" style="max-width: 680px;" onclick="event.stopPropagation()">
+        <div class="modal-rules-card" style="max-width: 760px; width: 95%;" onclick="event.stopPropagation()">
             <div class="modal-rules-header">
                 <div class="modal-rules-title">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
@@ -251,15 +345,23 @@ export function mostrarModalReglasPaquete(paquete) {
                 <button type="button" class="modal-rules-close" onclick="document.getElementById('modalReglasPaqueteActivo')?.remove()">&times;</button>
             </div>
             <div class="modal-rules-body">
+                <div style="margin-bottom: 10px; display: flex; align-items: center; gap: 8px;">
+                    <label for="modalReglasPkgSelector" style="font-size: 11px; font-weight: 700; color: var(--text-muted); white-space: nowrap;">Consultar reglas de:</label>
+                    <select id="modalReglasPkgSelector" class="studio-select" style="flex: 1; font-size: 12px; padding: 5px 8px;">
+                        ${opcionesSelectorHTML}
+                    </select>
+                </div>
                 ${estadoParametrizacionHTML}
                 <div class="paquete-rules-card">
+                    ${!esEventoModal ? `
                     <div class="rule-group" style="margin-bottom: 8px;">
                         <span class="rule-label">Soporte base del paquete:</span>
-                        <span class="rule-value">El código <code>${pkg}</code> debe estar incluido en <code>2 PAQ.pdf</code></span>
-                    </div>
+                        <span class="rule-value">El código <code>${pkg}</code> debe estar incluido en <code>2 PAQ.pdf</code>${!pkg.startsWith("CPF") ? " · <code>3.pdf</code> (ADRES) obligatorio en Nueva EPS" : ""}</span>
+                    </div>` : ""}
                     <div class="wiki-table" style="margin: 4px 0 8px 0;">
                         ${tablaModalHTML}
                     </div>
+                    ${nomenclaturaHTML}
                 </div>
             </div>
         </div>
@@ -267,6 +369,9 @@ export function mostrarModalReglasPaquete(paquete) {
 
     document.body.appendChild(backdrop);
     backdrop.addEventListener("click", () => backdrop.remove());
+    backdrop.querySelector("#modalReglasPkgSelector")?.addEventListener("change", (e) => {
+        mostrarModalReglasPaquete(e.target.value);
+    });
 }
 
 /**
@@ -2229,7 +2334,8 @@ export function mostrarModalPrevalidacionMatriz(matrizData, registrosOmitidosSet
 
                     <div class="preval-filter-group">
                         <div class="studio-segmented-control" id="prevalFiltroEstadoGroup">
-                            <button type="button" class="btn-segmented active" data-filter-estado="">Todos</button>
+                            <button type="button" class="btn-segmented active" data-filter-estado="alertas_novedades">Alertas y novedades</button>
+                            <button type="button" class="btn-segmented" data-filter-estado="">Todos</button>
                             <button type="button" class="btn-segmented" data-filter-estado="conforme">Conformes</button>
                             <button type="button" class="btn-segmented" data-filter-estado="alerta">Alertas</button>
                             <button type="button" class="btn-segmented" data-filter-estado="novedades">Con novedades</button>
@@ -2304,13 +2410,14 @@ export function mostrarModalPrevalidacionMatriz(matrizData, registrosOmitidosSet
     const pkgChips = document.querySelectorAll(".preval-pkg-chip[data-pkg]");
     const tbody = document.getElementById("prevalTableBody");
 
-    let estadoActivo = "";
+    let estadoActivo = "alertas_novedades";
     let paqueteActivo = "";
 
     const aplicarFiltrosModal = () => {
         if (!tbody) return;
         const q = (buscarInput?.value || "").toLowerCase().trim();
         const filas = tbody.querySelectorAll("tr.preval-row");
+        let visibles = 0;
 
         filas.forEach((tr) => {
             const doc = tr.getAttribute("data-doc") || "";
@@ -2319,16 +2426,50 @@ export function mostrarModalPrevalidacionMatriz(matrizData, registrosOmitidosSet
             const pkg = tr.getAttribute("data-pkg") || "";
 
             const matchTexto = !q || doc.includes(q) || nombre.includes(q);
-            const matchEstado = !estadoActivo || estado === estadoActivo;
+            const matchEstado =
+                !estadoActivo ||
+                (estadoActivo === "alertas_novedades"
+                    ? (estado === "alerta" || estado === "novedades")
+                    : estado === estadoActivo);
             const matchPaquete = !paqueteActivo || pkg.toUpperCase() === paqueteActivo.toUpperCase();
 
             if (matchTexto && matchEstado && matchPaquete) {
                 tr.style.display = "";
+                visibles++;
             } else {
                 tr.style.display = "none";
             }
         });
+
+        const prevEmptyRow = tbody.querySelector("#prevalEmptyStateRow");
+        if (prevEmptyRow) prevEmptyRow.remove();
+
+        if (visibles === 0) {
+            const emptyRow = document.createElement("tr");
+            emptyRow.id = "prevalEmptyStateRow";
+            const todoCorrecto =
+                estadoActivo === "alertas_novedades" &&
+                !q &&
+                !paqueteActivo &&
+                conErrores === 0 &&
+                conAlertas === 0;
+
+            emptyRow.innerHTML = todoCorrecto
+                ? `<td colspan="6" style="padding: 36px 20px; text-align: center;">
+                        <div style="display:inline-flex; flex-direction:column; align-items:center; gap:8px; padding:18px 28px; border-radius:12px; background:rgba(16, 185, 129, 0.1); border:1px solid rgba(16, 185, 129, 0.3);">
+                            <span style="font-size:1.6rem; line-height:1;">✅</span>
+                            <strong style="font-size:1rem; color:#059669;">Todo está correcto respecto a cantidades de la matriz</strong>
+                            <span style="font-size:0.85rem; color:var(--text-secondary);">No se encontraron alertas ni novedades en los ${totalPacientes} registros evaluados.</span>
+                        </div>
+                   </td>`
+                : `<td colspan="6" style="padding: 28px 20px; text-align: center; color: var(--text-muted); font-size: 0.9rem;">
+                        No hay registros que coincidan con el filtro seleccionado.
+                   </td>`;
+            tbody.appendChild(emptyRow);
+        }
     };
+
+    aplicarFiltrosModal();
 
     if (buscarInput) {
         buscarInput.addEventListener("input", aplicarFiltrosModal);
@@ -2544,11 +2685,22 @@ export function mostrarModalAlertaFinalValidacion(totalCarpetas, totalConErrores
     backdrop.className = "modal-rules-backdrop";
     backdrop.style.zIndex = "2100";
 
+    const accentColor = hayProblemas ? "#ef4444" : (soloAlertas ? "#f59e0b" : "#10b981");
+    const accentBg = hayProblemas
+        ? "rgba(239, 68, 68, 0.12)"
+        : (soloAlertas ? "rgba(245, 158, 11, 0.14)" : "rgba(16, 185, 129, 0.12)");
+
     const iconoSVG = hayProblemas
-        ? `<div class="modal-aviso-firmas-icon" style="background: rgba(239, 68, 68, 0.15); color: #ef4444; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px;">⚠️</div>`
+        ? `<div style="background:${accentBg}; color:${accentColor}; width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex-shrink:0; border:1px solid rgba(239,68,68,0.22);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+           </div>`
         : soloAlertas
-            ? `<div class="modal-aviso-firmas-icon" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px;">🔔</div>`
-            : `<div class="modal-aviso-firmas-icon" style="background: rgba(16, 185, 129, 0.15); color: #10b981; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px;">✅</div>`;
+            ? `<div style="background:${accentBg}; color:${accentColor}; width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex-shrink:0; border:1px solid rgba(245,158,11,0.25);">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+               </div>`
+            : `<div style="background:${accentBg}; color:${accentColor}; width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex-shrink:0; border:1px solid rgba(16,185,129,0.25);">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+               </div>`;
 
     const tituloModal = esMatriz
         ? (hayProblemas
@@ -2564,42 +2716,49 @@ export function mostrarModalAlertaFinalValidacion(totalCarpetas, totalConErrores
 
     const mensajePrincipal = esMatriz
         ? (hayProblemas
-            ? `Se han detectado <strong style="color:#ef4444;">${totalConErrores} paciente(s) con inconsistencias</strong> en las reglas de paquetes programados en la matriz.`
+            ? `Se detectaron <strong style="color:#ef4444;">${totalConErrores} paciente(s) con inconsistencias</strong> en la matriz.`
             : (soloAlertas
-                ? `Se han detectado <strong style="color:#f59e0b;">${totalConAlertas} paciente(s) con alertas</strong> en la matriz.`
-                : `Los <strong>${totalCarpetas} paciente(s)</strong> de la matriz cumplen las reglas de paquete.`))
+                ? `Se detectaron <strong style="color:#f59e0b;">${totalConAlertas} paciente(s) con alertas</strong> en la matriz.`
+                : `Los <strong>${totalCarpetas} paciente(s)</strong> de la matriz cumplen las reglas.`))
         : (hayProblemas
-            ? `Se han detectado <strong style="color:#ef4444;">${totalConErrores} paciente(s) con novedades o inconsistencias</strong>. Por favor <strong>revisa los hallazgos en pantalla</strong>. Si todo está debidamente verificado y subsanado, <strong>descarga el Certificado PDF</strong> para adjuntarlo y reportarlo en tu entrega.`
+            ? `Se detectaron <strong style="color:#ef4444;">${totalConErrores} paciente(s) con novedades</strong>. Revisa los hallazgos en pantalla antes de generar el Certificado PDF.`
             : (soloAlertas
-                ? `Se han detectado <strong style="color:#f59e0b;">${totalConAlertas} paciente(s) con alertas informativas</strong>. Por favor revisa las observaciones y, si todo está correcto, <strong>descarga el Certificado PDF</strong> oficial para reportarlo.`
-                : `Todos los <strong>${totalCarpetas} paciente(s)</strong> superaron la validación sin errores. Revisa el resultado final y <strong>descarga el Certificado PDF</strong> oficial para reportar tu radicación.`));
+                ? `Se detectaron <strong style="color:#f59e0b;">${totalConAlertas} paciente(s) con alertas</strong>. Verifica las observaciones antes de descargar el Certificado PDF.`
+                : `Todos los <strong>${totalCarpetas} paciente(s)</strong> superaron la validación sin errores. Ya puedes descargar el Certificado PDF.`));
+
+    const pctConformes = totalCarpetas > 0 ? Math.round((conformes / totalCarpetas) * 100) : 0;
 
     backdrop.innerHTML = `
-        <div class="modal-rules-card" style="max-width: 480px; padding: 0; overflow: hidden; box-shadow: var(--shadow-modal);" onclick="event.stopPropagation()">
-            <div style="padding: 16px 20px; display: flex; align-items: center; gap: 14px; background: var(--bg-subtle); border-bottom: 1px solid var(--border-subtle);">
-                ${iconoSVG}
-                <div>
-                    <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: var(--text-pure);">${tituloModal}</h3>
-                    <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">${subtituloModal}</p>
+        <div class="modal-rules-card" style="max-width: 560px; width: 94%; padding: 0; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-modal); border-top: 3px solid ${accentColor};" onclick="event.stopPropagation()">
+            <div style="padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border-subtle);">
+                <div style="display: flex; align-items: center; gap: 12px; min-width: 0;">
+                    ${iconoSVG}
+                    <div style="min-width: 0;">
+                        <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: var(--text-pure); line-height: 1.25;">${tituloModal}</h3>
+                        <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">${subtituloModal}</p>
+                    </div>
                 </div>
+                <button type="button" class="modal-rules-close" onclick="document.getElementById('modalAlertaFinalValidacionActivo')?.remove()" title="Cerrar">&times;</button>
             </div>
-            <div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;">
-                <p style="margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-primary);">${mensajePrincipal}</p>
-                
-                <div class="stats-cluster" style="display: flex; gap: 8px; justify-content: stretch; width: 100%;">
-                    <div class="stat-pill" style="flex: 1; text-align: center; justify-content: center;">
-                        <span class="stat-pill-label">Total</span>
-                        <span class="stat-pill-value">${totalCarpetas}</span>
+
+            <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 14px;">
+                <p style="margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-secondary);">${mensajePrincipal}</p>
+
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
+                    <div style="padding: 10px 12px; border-radius: 10px; background: var(--bg-subtle); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 2px;">
+                        <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted);">Total</span>
+                        <span style="font-size: 20px; font-weight: 800; color: var(--text-pure); font-variant-numeric: tabular-nums; line-height: 1.1;">${totalCarpetas}</span>
                     </div>
-                    <div class="stat-pill success" style="flex: 1; text-align: center; justify-content: center;">
-                        <span class="stat-pill-label">Conformes</span>
-                        <span class="stat-pill-value">${conformes}</span>
+                    <div style="padding: 10px 12px; border-radius: 10px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.22); display: flex; flex-direction: column; gap: 2px;">
+                        <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #059669;">Conformes (${pctConformes}%)</span>
+                        <span style="font-size: 20px; font-weight: 800; color: #10b981; font-variant-numeric: tabular-nums; line-height: 1.1;">${conformes}</span>
                     </div>
-                    <div class="stat-pill ${totalConErrores > 0 ? 'error' : ''}" style="flex: 1; text-align: center; justify-content: center;">
-                        <span class="stat-pill-label">Novedades</span>
-                        <span class="stat-pill-value">${totalConErrores}</span>
+                    <div style="padding: 10px 12px; border-radius: 10px; background: ${totalConErrores > 0 ? 'rgba(239, 68, 68, 0.08)' : 'var(--bg-subtle)'}; border: 1px solid ${totalConErrores > 0 ? 'rgba(239, 68, 68, 0.24)' : 'var(--border-subtle)'}; display: flex; flex-direction: column; gap: 2px;">
+                        <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: ${totalConErrores > 0 ? '#dc2626' : 'var(--text-muted)'};">Novedades</span>
+                        <span style="font-size: 20px; font-weight: 800; color: ${totalConErrores > 0 ? '#ef4444' : 'var(--text-muted)'}; font-variant-numeric: tabular-nums; line-height: 1.1;">${totalConErrores}</span>
                     </div>
                 </div>
+
                 ${(() => {
                     if (!desglosePorTipo || Object.keys(desglosePorTipo).length === 0) return "";
                     const entradas = Object.entries(desglosePorTipo);
@@ -2619,32 +2778,46 @@ export function mostrarModalAlertaFinalValidacion(totalCarpetas, totalConErrores
                     const filasHTML = ordenadas.map(([tipo, stats]) => {
                         const esEv = tipo === "EVENTO";
                         const esSin = tipo === "SIN_PAQUETE";
-                        const icono = esEv ? "📁" : (esSin ? "⚠️" : "📦");
-                        const etiqueta = esEv ? "EVENTO" : (esSin ? "Sin paquete" : tipo);
+                        const etiqueta = esEv ? "EVENTO" : (esSin ? "SIN PAQUETE" : tipo);
+                        const pkgCls = esEv ? "pkg-evento" : (esSin ? "" : `pkg-${tipo.toLowerCase()}`);
+                        const pctOk = stats.total > 0 ? Math.round((stats.conformes / stats.total) * 100) : 0;
+
                         return `
                             <tr style="border-bottom: 1px solid var(--border-subtle);">
-                                <td style="padding: 5px 8px; font-weight: 600; color: var(--text-primary);">${icono} ${etiqueta}</td>
-                                <td style="padding: 5px 8px; text-align: right; font-weight: 700; color: var(--text-pure);">${stats.total}</td>
-                                <td style="padding: 5px 8px; text-align: right; color: #10b981; font-weight: 600;">${stats.conformes}</td>
-                                <td style="padding: 5px 8px; text-align: right; color: ${stats.novedades > 0 ? '#ef4444' : 'var(--text-muted)'}; font-weight: 600;">${stats.novedades}</td>
+                                <td style="padding: 7px 10px;">
+                                    <span class="doc-package-tag ${pkgCls}" style="font-size: 10.5px; padding: 2px 7px; font-weight: 700;">${etiqueta}</span>
+                                </td>
+                                <td style="padding: 7px 10px; text-align: right; font-weight: 700; color: var(--text-pure); font-variant-numeric: tabular-nums;">${stats.total}</td>
+                                <td style="padding: 7px 10px; text-align: right; font-variant-numeric: tabular-nums;">
+                                    <span style="display:inline-block; min-width:26px; text-align:center; padding:1px 6px; border-radius:999px; font-size:11px; font-weight:700; background:${stats.conformes > 0 ? 'rgba(16,185,129,0.12)' : 'transparent'}; color:${stats.conformes > 0 ? '#10b981' : 'var(--text-muted)'};">${stats.conformes}</span>
+                                </td>
+                                <td style="padding: 7px 10px; text-align: right; font-variant-numeric: tabular-nums;">
+                                    <span style="display:inline-block; min-width:26px; text-align:center; padding:1px 6px; border-radius:999px; font-size:11px; font-weight:700; background:${stats.novedades > 0 ? 'rgba(239,68,68,0.12)' : 'transparent'}; color:${stats.novedades > 0 ? '#ef4444' : 'var(--text-muted)'};">${stats.novedades}</span>
+                                </td>
+                                <td style="padding: 7px 10px; width: 76px;">
+                                    <div style="height: 5px; width: 100%; border-radius: 999px; background: rgba(148,163,184,0.22); overflow: hidden;" title="${pctOk}% conforme">
+                                        <div style="height: 100%; width: ${pctOk}%; background: ${pctOk === 100 ? '#10b981' : (pctOk > 0 ? '#f59e0b' : '#ef4444')}; border-radius: 999px;"></div>
+                                    </div>
+                                </td>
                             </tr>
                         `;
                     }).join("");
 
                     return `
-                        <div style="border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; background: var(--bg-subtle);">
-                            <div style="padding: 7px 10px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">
-                                <span>Resumen por Paquete y Evento</span>
-                                <span style="font-weight: 600; color: var(--text-primary);">Paq: ${totalPaquetes} · Eve: ${totalEvento}</span>
+                        <div style="border: 1px solid var(--border-subtle); border-radius: 10px; overflow: hidden; background: var(--bg-card);">
+                            <div style="padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center;">
+                                <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Desglose por Paquete y Evento</span>
+                                <span style="font-size: 11px; font-weight: 700; color: var(--text-secondary);">Paq: ${totalPaquetes} · Eve: ${totalEvento}</span>
                             </div>
-                            <div style="max-height: 170px; overflow-y: auto;">
+                            <div style="max-height: 230px; overflow-y: auto;">
                                 <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
-                                    <thead>
-                                        <tr style="border-bottom: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 10.5px; text-transform: uppercase;">
-                                            <th style="padding: 5px 8px; text-align: left;">Tipo</th>
-                                            <th style="padding: 5px 8px; text-align: right;">Total</th>
-                                            <th style="padding: 5px 8px; text-align: right;">Conformes</th>
-                                            <th style="padding: 5px 8px; text-align: right;">Novedades</th>
+                                    <thead style="position: sticky; top: 0; background: var(--bg-card); z-index: 2;">
+                                        <tr style="border-bottom: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px;">
+                                            <th style="padding: 6px 10px; text-align: left;">Tipo</th>
+                                            <th style="padding: 6px 10px; text-align: right;">Total</th>
+                                            <th style="padding: 6px 10px; text-align: right;">Conformes</th>
+                                            <th style="padding: 6px 10px; text-align: right;">Novedades</th>
+                                            <th style="padding: 6px 10px; text-align: right;">Avance</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -2656,13 +2829,14 @@ export function mostrarModalAlertaFinalValidacion(totalCarpetas, totalConErrores
                     `;
                 })()}
             </div>
-            <div style="padding: 12px 20px; background: var(--bg-subtle); border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end; gap: 8px;">
+
+            <div style="padding: 12px 20px; background: var(--bg-subtle); border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end; align-items: center; gap: 10px;">
                 ${!esMatriz ? `
-                    <button type="button" class="btn-studio" style="padding: 7px 14px; font-size: 12px; font-weight: 600; background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: 1px solid #0284c7;" onclick="document.getElementById('modalAlertaFinalValidacionActivo')?.remove(); document.getElementById('btnDescargarPDF')?.click();">
+                    <button type="button" class="btn-studio btn-studio-ghost" style="width: auto; padding: 7px 15px; font-size: 12px; font-weight: 600; border: 1px solid var(--border-strong);" onclick="document.getElementById('modalAlertaFinalValidacionActivo')?.remove(); document.getElementById('btnDescargarPDF')?.click();">
                         Descargar Certificado PDF
                     </button>
                 ` : ''}
-                <button type="button" class="btn-studio btn-studio-ghost" style="padding: 7px 18px; font-size: 12px; font-weight: 600;" onclick="document.getElementById('modalAlertaFinalValidacionActivo')?.remove()">
+                <button type="button" class="btn-studio btn-studio-primary" style="width: auto; padding: 8px 20px; font-size: 12.5px; font-weight: 700; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);" onclick="document.getElementById('modalAlertaFinalValidacionActivo')?.remove()">
                     ${esMatriz ? 'Entendido' : 'Revisar en Pantalla'}
                 </button>
             </div>
@@ -3300,50 +3474,52 @@ export function solicitarFilaMatrizPegadaModal(textoInicial = "") {
         ];
 
         overlay.innerHTML = `
-            <div class="modal-rules-card" style="max-width: 1100px; width: 96%; max-height: 94vh; display:flex; flex-direction:column; box-shadow: var(--shadow-modal);" onclick="event.stopPropagation()">
-                <div class="modal-rules-header" style="padding: 12px 18px;">
+            <div class="modal-rules-card" style="max-width: 1180px; width: 97%; max-height: 95vh; display:flex; flex-direction:column; box-shadow: var(--shadow-modal);" onclick="event.stopPropagation()">
+                <div class="modal-rules-header" style="padding: 10px 18px;">
                     <div style="display:flex; align-items:center; gap:10px;">
                         <div class="preval-header-icon" style="background:rgba(37, 99, 235, 0.12); color:#2563eb;">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
                         </div>
                         <div>
-                            <h3 class="modal-rules-title" style="margin:0; font-size:15px;">Validar con Fila Individual de Matriz</h3>
-                            <p class="modal-rules-subtitle" style="margin:2px 0 0; font-size:11.5px;">Pega los datos de la fila de Excel para organizarlos automáticamente en la estructura de 45 columnas</p>
+                            <h3 class="modal-rules-title" style="margin:0; font-size:15px;">Validar con Filas de Matriz</h3>
+                            <p class="modal-rules-subtitle" style="margin:1px 0 0; font-size:11px;">Pega una o varias filas copiadas de Excel para organizarlas en la estructura de 45 columnas</p>
                         </div>
                     </div>
                     <button type="button" class="modal-rules-close" id="btnCerrarModalPegarFila">&times;</button>
                 </div>
 
-                <div class="modal-rules-body" style="padding:12px 18px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
-                    <div style="display:flex; flex-direction:column; gap:4px;">
+                <div class="modal-rules-body" style="padding:10px 18px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; flex:1; min-height:0;">
+                    <div style="display:flex; flex-direction:column; gap:3px; flex-shrink:0;">
                         <div style="display:flex; justify-content:space-between; align-items:center;">
-                            <label for="txtFilaMatrizPegada" style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.4px; color:var(--text-muted);">
-                                Fila copiada de Excel:
+                            <label for="txtFilaMatrizPegada" style="font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.4px; color:var(--text-muted);">
+                                Filas copiadas de Excel:
                             </label>
-                            <span id="filaColsCounter" style="font-size:11px; font-weight:600; color:var(--text-muted);">0 columnas detectadas</span>
+                            <span id="filaColsCounter" style="font-size:11px; font-weight:600; color:var(--text-muted);">0 filas</span>
                         </div>
-                        <textarea id="txtFilaMatrizPegada" class="form-control" rows="2" placeholder="Pega aquí (Ctrl+V) la fila copiada de Excel..." style="width:100%; font-family:monospace; font-size:11px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-subtle, #cbd5e1); background:var(--bg-card, #fff); color:var(--text-primary); resize:vertical;">${textoInicial}</textarea>
+                        <textarea id="txtFilaMatrizPegada" class="form-control" rows="2" placeholder="Pega aquí (Ctrl+V) una o varias filas copiadas de Excel..." style="width:100%; height:44px; min-height:38px; max-height:90px; font-family:var(--font-body, system-ui, sans-serif); font-size:11.5px; padding:5px 10px; border-radius:6px; border:1px solid var(--border-subtle, #cbd5e1); background:var(--bg-card, #fff); color:var(--text-primary); resize:vertical;">${textoInicial}</textarea>
                     </div>
 
                     <!-- Vista previa en vivo organizada horizontalmente con los títulos -->
-                    <div id="contenedorOrganizadoMatriz" style="display:none; flex-direction:column; gap:6px;">
-                        <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.4px; color:var(--accent, #2563eb); display:flex; align-items:center; justify-content:space-between;">
-                            <span>✨ Matriz Organizada Horizontalmente (45 Columnas):</span>
-                            <span style="font-size:10.5px; font-weight:600; color:var(--text-muted);">Desplaza la barra inferior para revisar todas las columnas &rarr;</span>
+                    <div id="contenedorOrganizadoMatriz" style="display:none; flex-direction:column; gap:5px; flex:1; min-height:0;">
+                        <div style="font-size:12px; font-weight:700; color:var(--accent, #2563eb); display:flex; align-items:center; justify-content:space-between; flex-shrink:0;">
+                            <span>Matriz organizada</span>
+                            <span style="font-size:10.5px; font-weight:500; color:var(--text-muted);">Desplaza la barra inferior para revisar todas las columnas &rarr;</span>
                         </div>
-                        <div id="tablaOrganizadaPreview" style="max-height: 280px; overflow-x: scroll; overflow-y: auto; border: 1px solid var(--border-subtle, #94a3b8); border-radius: 6px; background: var(--bg-card, #fff); box-shadow: inset 0 1px 3px rgba(0,0,0,0.08); padding-bottom: 2px;">
+                        <div id="tablaOrganizadaPreview" style="flex:1; min-height:240px; max-height:48vh; overflow-x: scroll; overflow-y: auto; border: 1px solid var(--border-subtle, #94a3b8); border-radius: 6px; background: var(--bg-card, #fff); box-shadow: inset 0 1px 3px rgba(0,0,0,0.08); padding-bottom: 2px;">
                             <!-- Se rellena dinámicamente -->
                         </div>
                     </div>
 
-                    <div id="pegarFilaFeedback" style="font-size:11.5px; color:#ef4444; min-height:14px;"></div>
+                    <div id="pegarFilaFeedback" style="font-size:11.5px; color:#ef4444; min-height:12px; flex-shrink:0;"></div>
                 </div>
 
-                <div class="modal-rules-footer" style="display:flex; justify-content:space-between; align-items:center; padding:10px 18px; border-top:1px solid var(--border-subtle, #e2e8f0); background:var(--bg-subtle, #f8fafc); border-radius:0 0 10px 10px;">
-                    <button type="button" class="btn-studio btn-studio-ghost" id="btnCancelarPegarFila" style="font-size:11.5px;">Cancelar</button>
-                    <button type="button" class="btn-studio btn-studio-primary" id="btnProcesarFilaMatriz" style="font-size:11.5px;">
+                <div id="resumenFilasPegadas" style="display:none; padding: 10px 18px; background: var(--bg-subtle, #f8fafc); border-top: 1px solid var(--border-subtle, #cbd5e1); gap: 10px; align-items: stretch; flex-shrink: 0;"></div>
+
+                <div class="modal-rules-footer" style="display:flex; justify-content:flex-end; align-items:center; gap:10px; padding:10px 18px; border-top:1px solid var(--border-subtle, #e2e8f0); background:var(--bg-subtle, #f8fafc); border-radius:0 0 10px 10px;">
+                    <button type="button" class="btn-studio btn-studio-ghost" id="btnCancelarPegarFila" style="width:auto; padding:7px 16px; font-size:11.5px;">Cancelar</button>
+                    <button type="button" class="btn-studio btn-studio-primary" id="btnProcesarFilaMatriz" style="width:auto; padding:7px 16px; font-size:11.5px;">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                        <span>Confirmar y Validar Paciente</span>
+                        <span>Confirmar y Validar Filas</span>
                     </button>
                 </div>
             </div>
@@ -3357,123 +3533,249 @@ export function solicitarFilaMatrizPegadaModal(textoInicial = "") {
         const contenedorOrganizado = overlay.querySelector("#contenedorOrganizadoMatriz");
         const tablaPreview = overlay.querySelector("#tablaOrganizadaPreview");
 
+        const resumenEl = overlay.querySelector("#resumenFilasPegadas");
+
         const actualizarOrganizacionEnVivo = () => {
             const raw = textarea ? textarea.value.trim() : "";
             if (!raw) {
                 if (contenedorOrganizado) contenedorOrganizado.style.display = "none";
-                if (colsCounter) colsCounter.textContent = "0 columnas detectadas";
+                if (colsCounter) colsCounter.textContent = "0 filas";
+                if (resumenEl) {
+                    resumenEl.style.display = "none";
+                    resumenEl.innerHTML = "";
+                }
                 if (feedback) feedback.textContent = "";
                 return;
             }
 
-            const lineas = raw.split(/\r?\n/).filter(l => l.trim().length > 0);
-            let linea = lineas[0] || "";
+            let lineas = raw.split(/\r?\n/).filter(l => l.trim().length > 0);
             if (lineas.length > 1) {
                 const l0 = lineas[0].toLowerCase();
                 if (l0.includes("documento") || l0.includes("tipo doc") || l0.includes("paciente")) {
-                    linea = lineas[1];
+                    lineas = lineas.slice(1);
                 }
             }
 
-            let celdas = [];
-            if (linea.includes("\t")) {
-                celdas = linea.split("\t");
-            } else if (linea.includes(";")) {
-                celdas = linea.split(";");
-            } else if (linea.includes(",")) {
-                celdas = linea.split(",");
-            } else {
-                celdas = linea.split(/\s{2,}/);
-            }
+            const parsearLinea = (linea) => {
+                let c = [];
+                if (linea.includes("\t")) c = linea.split("\t");
+                else if (linea.includes(";")) c = linea.split(";");
+                else if (linea.includes(",")) c = linea.split(",");
+                else c = linea.split(/\s{2,}/);
+                return c.map(x => String(x ?? "").trim());
+            };
 
-            celdas = celdas.map(c => String(c ?? "").trim());
+            const filasCeldas = lineas.map(parsearLinea).filter(c => c.length >= 2);
 
             if (colsCounter) {
-                colsCounter.textContent = `${celdas.length} columnas detectadas (de ${TITULOS_COLUMNAS_MATRIZ.length} oficiales)`;
+                colsCounter.textContent = `${filasCeldas.length} ${filasCeldas.length === 1 ? "fila" : "filas"}`;
             }
 
-            if (celdas.length >= 2) {
+            if (filasCeldas.length >= 1) {
                 if (contenedorOrganizado) contenedorOrganizado.style.display = "flex";
                 if (feedback) feedback.textContent = "";
 
-                // Generar tabla horizontal tipo Excel con encabezados coloreados según el formato oficial
                 let thsHTML = "";
-                let tdsHTML = "";
+                let tbodyHTML = "";
+
+                const conteoPaquetes = {};
+                const conteoEventos = {};
+                let totalFilasPaquete = 0;
+                let totalFilasEvento = 0;
+                let totalFilasSinTipo = 0;
+                const docsSinTipo = [];
+
+                const NOMBRES_EVENTO_CORTOS = {
+                    25: "VM", 26: "VMRJ", 27: "ENF6", 28: "ENF8", 29: "ENF12", 30: "ENF12N", 31: "ENF24",
+                    32: "CUID6", 33: "CUID8", 34: "CUID12", 35: "CUID12N", 36: "CUID24", 37: "TS"
+                };
 
                 // Paleta de colores idéntica a la imagen del Excel FOMAG
                 const obtenerEstiloColumna = (idx) => {
-                    if (idx === 0) return { bg: "#fed7aa", color: "#7c2d12", vertical: true, minWidth: "38px" }; // Tipo doc (vertical)
-                    if (idx >= 1 && idx <= 2) return { bg: "#fed7aa", color: "#7c2d12", vertical: false, minWidth: "140px" }; // Doc, Nombre (horizontal)
-                    if (idx === 3) return { bg: "#86efac", color: "#14532d", vertical: false, minWidth: "220px", maxWidth: "260px" }; // Paquete (ancho contenido)
-                    if (idx === 4) return { bg: "#60a5fa", color: "#1e3a8a", vertical: true, minWidth: "34px" }; // Facturar por evento
-                    if (idx === 5) return { bg: "#c4b5fd", color: "#4c1d95", vertical: true, minWidth: "34px" }; // Cant Paquete Diario
-                    if (idx >= 6 && idx <= 8) return { bg: "#bae6fd", color: "#0369a1", vertical: true, minWidth: "34px" }; // Med, Enf prof, Aux enf
-                    if (idx >= 9 && idx <= 13) return { bg: "#fef08a", color: "#854d0e", vertical: true, minWidth: "34px" }; // Terapias
-                    if (idx >= 14 && idx <= 16) return { bg: "#bbf7d0", color: "#166534", vertical: true, minWidth: "34px" }; // Nut, TS, Psi
-                    if (idx >= 17 && idx <= 20) return { bg: "#a7f3d0", color: "#065f46", vertical: true, minWidth: "34px" }; // APL 1-4 dosis
-                    if (idx >= 21 && idx <= 24) return { bg: "#99f6e4", color: "#115e59", vertical: true, minWidth: "34px" }; // Sonda, Curaciones
-                    if (idx >= 25 && idx <= 26) return { bg: "#93c5fd", color: "#1e40af", vertical: true, minWidth: "34px" }; // Eve Med
-                    if (idx >= 27 && idx <= 31) return { bg: "#bfdbfe", color: "#1d4ed8", vertical: true, minWidth: "34px" }; // Turnos enf
-                    if (idx >= 32 && idx <= 36) return { bg: "#fed7aa", color: "#c2410c", vertical: true, minWidth: "34px" }; // Cuidadores
-                    if (idx === 37) return { bg: "#fef08a", color: "#854d0e", vertical: true, minWidth: "34px" }; // Eve TS
-                    return { bg: "#e2e8f0", color: "#334155", vertical: false, minWidth: "120px" }; // Observaciones y facturas
+                    if (idx === 0) return { bg: "#fed7aa", color: "#7c2d12", vertical: true, minWidth: "38px" };
+                    if (idx >= 1 && idx <= 2) return { bg: "#fed7aa", color: "#7c2d12", vertical: false, minWidth: "140px" };
+                    if (idx === 3) return { bg: "#86efac", color: "#14532d", vertical: false, minWidth: "220px", maxWidth: "260px" };
+                    if (idx === 4) return { bg: "#60a5fa", color: "#1e3a8a", vertical: true, minWidth: "34px" };
+                    if (idx === 5) return { bg: "#c4b5fd", color: "#4c1d95", vertical: true, minWidth: "34px" };
+                    if (idx >= 6 && idx <= 8) return { bg: "#bae6fd", color: "#0369a1", vertical: true, minWidth: "34px" };
+                    if (idx >= 9 && idx <= 13) return { bg: "#fef08a", color: "#854d0e", vertical: true, minWidth: "34px" };
+                    if (idx >= 14 && idx <= 16) return { bg: "#bbf7d0", color: "#166534", vertical: true, minWidth: "34px" };
+                    if (idx >= 17 && idx <= 20) return { bg: "#a7f3d0", color: "#065f46", vertical: true, minWidth: "34px" };
+                    if (idx >= 21 && idx <= 24) return { bg: "#99f6e4", color: "#115e59", vertical: true, minWidth: "34px" };
+                    if (idx >= 25 && idx <= 26) return { bg: "#93c5fd", color: "#1e40af", vertical: true, minWidth: "34px" };
+                    if (idx >= 27 && idx <= 31) return { bg: "#bfdbfe", color: "#1d4ed8", vertical: true, minWidth: "34px" };
+                    if (idx >= 32 && idx <= 36) return { bg: "#fed7aa", color: "#c2410c", vertical: true, minWidth: "34px" };
+                    if (idx === 37) return { bg: "#fef08a", color: "#854d0e", vertical: true, minWidth: "34px" };
+                    return { bg: "#e2e8f0", color: "#334155", vertical: false, minWidth: "120px" };
                 };
 
                 TITULOS_COLUMNAS_MATRIZ.forEach((titulo, idx) => {
-                    const val = celdas[idx] !== undefined ? celdas[idx] : "";
-                    const tieneValor = val !== "";
                     const estilo = obtenerEstiloColumna(idx);
-
-                    let thInner = "";
-                    if (estilo.vertical) {
-                        thInner = `
-                            <div style="writing-mode: vertical-rl; transform: rotate(180deg); height: 165px; white-space: nowrap; font-size: 10.5px; font-weight: 600; line-height: 1.1; margin: auto; display: flex; align-items: center; justify-content: flex-start; text-transform: none; letter-spacing: -0.2px;">
-                                ${titulo}
-                            </div>
-                        `;
-                    } else {
-                        thInner = `
-                            <div style="font-size: 11px; font-weight: 700; line-height: 1.25; text-transform: none; text-align: left; padding: 4px;">
-                                ${titulo}
-                            </div>
-                        `;
-                    }
-
+                    const thInner = estilo.vertical
+                        ? `<div style="writing-mode: vertical-rl; transform: rotate(180deg); height: 130px; white-space: nowrap; font-size: 9px; font-weight: 600; line-height: 1.1; margin: auto; display: flex; align-items: center; justify-content: flex-start; text-transform: none; letter-spacing: -0.2px;">${titulo}</div>`
+                        : `<div style="font-size: 10px; font-weight: 700; line-height: 1.2; text-transform: none; text-align: left; padding: 3px;">${titulo}</div>`;
                     const minW = estilo.minWidth || "34px";
                     const maxW = estilo.maxWidth ? `max-width: ${estilo.maxWidth};` : "";
+                    thsHTML += `<th style="padding: 6px 4px; background: ${estilo.bg}; color: ${estilo.color}; border: 1px solid #cbd5e1; vertical-align: bottom; min-width: ${minW}; ${maxW}">${thInner}</th>`;
+                });
 
-                    thsHTML += `
-                        <th style="padding: 6px 4px; background: ${estilo.bg}; color: ${estilo.color}; border: 1px solid #cbd5e1; vertical-align: bottom; min-width: ${minW}; ${maxW}">
-                            ${thInner}
-                        </th>
-                    `;
+                filasCeldas.forEach((celdas) => {
+                    const paqRaw = String(celdas[3] || "").trim().toUpperCase();
+                    const matchPaq = paqRaw.match(/(CPF\s*\d+|CPF[A-Za-z0-9]+|E89\d+|E98\d+|EC89\d+|AD\d+)/i) || paqRaw.match(/^([A-Za-z0-9]+)/);
+                    const paqCod = matchPaq ? matchPaq[1].replace(/\s+/g, "").toUpperCase() : "";
 
-                    const valTexto = tieneValor ? val : "";
-                    const tdColor = tieneValor ? "font-weight: 700; color: #0f172a; background: #ffffff;" : "background: #f8fafc; color: #94a3b8;";
-                    const tdAlign = estilo.vertical ? "text-align: center;" : "text-align: left;";
-                    const tdOverflow = estilo.maxWidth ? "overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" : "white-space: nowrap;";
+                    let tieneEventoFila = false;
+                    for (let idxEv = 25; idxEv <= 37; idxEv++) {
+                        const numEv = parseFloat(String(celdas[idxEv] || "").replace(",", "."));
+                        if (!isNaN(numEv) && numEv > 0) {
+                            tieneEventoFila = true;
+                            const nomEv = NOMBRES_EVENTO_CORTOS[idxEv] || `Col ${idxEv}`;
+                            conteoEventos[nomEv] = (conteoEventos[nomEv] || 0) + numEv;
+                        }
+                    }
 
-                    tdsHTML += `
-                        <td title="${valTexto}" style="padding: 6px 6px; font-size: 11px; font-family: monospace; border: 1px solid #cbd5e1; min-width: ${minW}; ${maxW} ${tdAlign} ${tdColor} ${tdOverflow}">
-                            ${valTexto}
-                        </td>
-                    `;
+                    if (paqCod) {
+                        totalFilasPaquete++;
+                        conteoPaquetes[paqCod] = (conteoPaquetes[paqCod] || 0) + 1;
+                    } else if (tieneEventoFila) {
+                        totalFilasEvento++;
+                    } else {
+                        totalFilasSinTipo++;
+                        const docCelda = String(celdas[1] || "").trim();
+                        if (docCelda) docsSinTipo.push(docCelda);
+                    }
+
+                    let tdsHTML = "";
+                    TITULOS_COLUMNAS_MATRIZ.forEach((_, idx) => {
+                        const estilo = obtenerEstiloColumna(idx);
+                        let valTexto = celdas[idx] !== undefined ? celdas[idx] : "";
+                        if (idx === 2 && valTexto) {
+                            valTexto = valTexto
+                                .toLowerCase()
+                                .replace(/(?:^|\s|\/|-)\S/g, (m) => m.toUpperCase());
+                        }
+                        const tieneValor = valTexto !== "";
+                        const minW = estilo.minWidth || "34px";
+                        const maxW = estilo.maxWidth ? `max-width: ${estilo.maxWidth};` : "";
+                        const tdColor = tieneValor ? "font-weight: 600; color: #0f172a; background: #ffffff;" : "background: #f8fafc; color: #94a3b8;";
+                        const tdAlign = estilo.vertical ? "text-align: center;" : "text-align: left;";
+                        const tdOverflow = estilo.maxWidth ? "overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" : "white-space: nowrap;";
+                        tdsHTML += `<td title="${valTexto}" style="padding: 4px 6px; font-size: 10px; font-family: var(--font-body, 'Inter', system-ui, sans-serif); border: 1px solid #cbd5e1; min-width: ${minW}; ${maxW} ${tdAlign} ${tdColor} ${tdOverflow}">${valTexto}</td>`;
+                    });
+                    tbodyHTML += `<tr>${tdsHTML}</tr>`;
                 });
 
                 if (tablaPreview) {
                     tablaPreview.innerHTML = `
                         <table style="border-collapse: collapse; min-width: 100%; border: 1px solid #94a3b8;">
-                            <thead>
-                                <tr>${thsHTML}</tr>
-                            </thead>
-                            <tbody>
-                                <tr>${tdsHTML}</tr>
-                            </tbody>
+                            <thead><tr>${thsHTML}</tr></thead>
+                            <tbody>${tbodyHTML}</tbody>
                         </table>
                     `;
                 }
+
+                if (resumenEl) {
+                    const NOMBRES_EVENTO_LARGO = {
+                        VM: "Valoración medicina general",
+                        VMRJ: "Visita médica riesgo jurídico",
+                        VENF: "Visita enfermera profesional",
+                        ENF6: "Turno enfermería 6 horas",
+                        ENF8: "Turno enfermería 8 horas",
+                        ENF12: "Turno enfermería 12 horas",
+                        ENF12N: "Turno enfermería 12 horas nocturno",
+                        ENF24: "Turno enfermería 24 horas",
+                        CUID6: "Turno cuidador 6 horas",
+                        CUID8: "Turno cuidador 8 horas",
+                        CUID12: "Turno cuidador 12 horas",
+                        CUID12N: "Turno cuidador 12 horas nocturno",
+                        CUID24: "Turno cuidador 24 horas",
+                        TS: "Trabajo social"
+                    };
+
+                    const filasTablaPaq = Object.entries(conteoPaquetes)
+                        .sort(([, a], [, b]) => b - a)
+                        .map(([k, v]) => {
+                            const desc = PAQUETES_INFO[k]?.descripcion || PAQUETES_INFO[k]?.nombre || k;
+                            return `
+                                <tr style="border-top:1px solid var(--border-subtle, #e2e8f0);">
+                                    <td style="padding:3px 6px; font-size:10px; line-height:1.25; color:var(--text-primary);"><strong style="color:#059669;">${k}</strong> — ${desc}</td>
+                                    <td style="padding:3px 6px; font-size:10.5px; font-weight:700; text-align:right; color:var(--text-pure); white-space:nowrap;">${v}</td>
+                                </tr>
+                            `;
+                        }).join("");
+
+                    const filasTablaEve = Object.entries(conteoEventos)
+                        .sort(([, a], [, b]) => b - a)
+                        .map(([k, v]) => {
+                            const desc = NOMBRES_EVENTO_LARGO[k] || k;
+                            return `
+                                <tr style="border-top:1px solid var(--border-subtle, #e2e8f0);">
+                                    <td style="padding:3px 6px; font-size:10px; line-height:1.25; white-space:nowrap; color:var(--text-primary);"><strong style="color:#4f46e5;">${k}</strong> — ${desc}</td>
+                                    <td style="padding:3px 6px; font-size:10.5px; font-weight:700; text-align:right; color:var(--text-pure); white-space:nowrap;">${v}</td>
+                                </tr>
+                            `;
+                        }).join("");
+
+                    const cardPaq = `
+                        <div style="flex:2; min-width:280px; border-radius:8px; background:var(--bg-card, #fff); border:1px solid var(--border-subtle, #e2e8f0); overflow:hidden;">
+                            <div style="padding:5px 10px; background:rgba(16,185,129,0.08); border-bottom:1px solid var(--border-subtle, #e2e8f0); display:flex; align-items:center; justify-content:space-between;">
+                                <span style="display:inline-flex; align-items:center; gap:5px; font-size:10.5px; font-weight:700; color:#059669;">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+                                    Paquetes
+                                </span>
+                                <span style="font-size:11.5px; font-weight:800; color:#059669;">Total: ${totalFilasPaquete}</span>
+                            </div>
+                            <div style="max-height:110px; overflow-y:auto;">
+                                ${filasTablaPaq
+                                    ? `<table style="width:100%; border-collapse:collapse;"><tbody>${filasTablaPaq}</tbody></table>`
+                                    : `<div style="padding:6px 10px; font-size:10px; color:var(--text-muted);">Sin paquetes</div>`}
+                            </div>
+                        </div>
+                    `;
+
+                    const cardEve = `
+                        <div style="flex:1.15; min-width:235px; border-radius:8px; background:var(--bg-card, #fff); border:1px solid var(--border-subtle, #e2e8f0); overflow:hidden;">
+                            <div style="padding:5px 10px; background:rgba(99,102,241,0.08); border-bottom:1px solid var(--border-subtle, #e2e8f0); display:flex; align-items:center; justify-content:space-between;">
+                                <span style="display:inline-flex; align-items:center; gap:5px; font-size:10.5px; font-weight:700; color:#4f46e5;">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                                    Eventos
+                                </span>
+                                <span style="font-size:11.5px; font-weight:800; color:#4f46e5;">Total: ${totalFilasEvento}</span>
+                            </div>
+                            <div style="max-height:110px; overflow-y:auto; overflow-x:auto;">
+                                ${filasTablaEve
+                                    ? `<table style="width:100%; border-collapse:collapse;"><tbody>${filasTablaEve}</tbody></table>`
+                                    : `<div style="padding:6px 10px; font-size:10px; color:var(--text-muted);">Sin eventos</div>`}
+                            </div>
+                        </div>
+                    `;
+
+                    const detalleDocsSinTipo = docsSinTipo.length > 0
+                        ? `<div style="margin-top:3px; font-size:10px; color:var(--text-secondary); line-height:1.25;">No tienen paquete ni cantidades en Evento.<br><strong>Doc:</strong> ${docsSinTipo.slice(0, 4).join(", ")}${docsSinTipo.length > 4 ? ` (+${docsSinTipo.length - 4} más)` : ""}</div>`
+                        : `<div style="margin-top:3px; font-size:10px; color:var(--text-secondary); line-height:1.25;">Filas sin paquete asignado ni cantidades en Evento.</div>`;
+
+                    const cardSinTipo = totalFilasSinTipo > 0 ? `
+                        <div style="flex:1.1; min-width:210px; padding:7px 10px; border-radius:8px; background:rgba(239,68,68,0.07); border:1px solid rgba(239,68,68,0.28); display:flex; align-items:flex-start; gap:7px;">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" style="width:15px;height:15px;flex-shrink:0;margin-top:1px;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                            <div style="min-width:0; flex:1;">
+                                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                                    <span style="font-size:10.5px; font-weight:700; color:#ef4444;">Sin paquete ni eventos</span>
+                                    <span style="font-size:11.5px; font-weight:800; color:#ef4444;">${totalFilasSinTipo}</span>
+                                </div>
+                                ${detalleDocsSinTipo}
+                            </div>
+                        </div>
+                    ` : "";
+
+                    resumenEl.innerHTML = cardPaq + cardEve + cardSinTipo;
+                    resumenEl.style.display = "flex";
+                }
             } else {
                 if (contenedorOrganizado) contenedorOrganizado.style.display = "none";
+                if (resumenEl) {
+                    resumenEl.style.display = "none";
+                    resumenEl.innerHTML = "";
+                }
             }
         };
 

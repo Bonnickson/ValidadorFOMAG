@@ -16,7 +16,7 @@ export function clasificarErrorResumen(error) {
     const errorStr = (error || "").trim();
 
     // 1. Paciente programado en la matriz pero sin carpeta de soportes
-    if (/No se encontr[oó] carpeta de soportes/i.test(errorStr)) {
+    if (/No se encontr[oó] carpeta de soportes|Falta carpeta de soportes|Sin carpeta de soportes/i.test(errorStr)) {
         return {
             tipo: "Matriz programada no encuentra soportes",
             detalle: "Paciente está en matriz pero falta su carpeta de archivos",
@@ -32,7 +32,7 @@ export function clasificarErrorResumen(error) {
     }
 
     // 3. Matriz programa N sesiones de un servicio pero no se encontró el PDF
-    if (/Matriz programa \d+ de .+, pero NO se encontr[oó] soporte/i.test(errorStr)) {
+    if (/Matriz programa \d+ de .+, pero NO se encontr[oó] soporte|Matriz (?:tiene )?\d+.*falta|En matriz (?:son|hay) \d+,\s*pero falta/i.test(errorStr)) {
         return {
             tipo: "Falta PDF programado en matriz",
             detalle: "La matriz programa el servicio pero falta el soporte 5 [srv].pdf",
@@ -40,7 +40,7 @@ export function clasificarErrorResumen(error) {
     }
 
     // 4. Discrepancia entre evoluciones encontradas y matriz
-    if (/Discrepancia en /i.test(errorStr) || /Matriz espera \d+ evoluciones/i.test(errorStr)) {
+    if (/Discrepancia en |Matriz espera \d+ evoluciones|Matriz \d+ (?:vs|·)|Matriz en 0 ·|En matriz (?:son|hay) \d+, pero en |En matriz es 0, pero en /i.test(errorStr)) {
         return {
             tipo: "Discrepancia evoluciones vs matriz",
             detalle: "Cantidad de fechas en 5.pdf difiere de lo programado en matriz",
@@ -72,7 +72,7 @@ export function clasificarErrorResumen(error) {
     }
 
     // 8. No contiene texto requerido / regla de servicio
-    if (/no contiene el texto requerido/i.test(errorStr) || /no contiene ninguno de los textos/i.test(errorStr)) {
+    if (/no contiene el texto requerido|no contiene ninguno de los textos|no se encontr[oó]/i.test(errorStr)) {
         return {
             tipo: "Falta texto requerido de servicio",
             detalle: "El soporte no incluye la leyenda obligatoria del servicio",
@@ -80,7 +80,7 @@ export function clasificarErrorResumen(error) {
     }
 
     // 9. Cant autorizaciones ≠ cant evoluciones (Capital Salud / FOMAG evento)
-    const authEvoRegex = /cant\s+autorizaciones[^\n]*cant\s+evoluciones/i;
+    const authEvoRegex = /(?:cant\s+autorizaciones[^\n]*cant\s+evoluciones|Autorizaciones\s*\(\d+\)\s*(?:menor|mayor)\s+que\s+evoluciones)/i;
     if (authEvoRegex.test(errorStr)) {
         return {
             tipo: "Cant autorizaciones ≠ cant evoluciones",
@@ -337,14 +337,35 @@ export function aplicarFiltros(elements = {}, state = {}) {
         exitosItems.forEach((item) => {
             item.style.display = mostrarExitos ? "" : "none";
         });
+
+        // Sombrear/resaltar los errores específicos que coinciden con las cards seleccionadas
+        const todosLosErroresItems = tablaBody.querySelectorAll(".error-item[data-error-type]");
+        todosLosErroresItems.forEach((errEl) => {
+            if (tiposErroresActivos.size > 0) {
+                const tNorm =
+                    errEl.getAttribute("data-error-type-normalized") ||
+                    normalizarTipoError(errEl.getAttribute("data-error-type") || "");
+                errEl.classList.toggle("error-item-highlighted", tiposErroresActivos.has(tNorm));
+            } else {
+                errEl.classList.remove("error-item-highlighted");
+            }
+        });
     }
 
 /**
  * Extrae el nombre del archivo PDF desde el texto del error o desde pdfsPorServicio.
  */
 function extraerArchivoDeError(err, r, servicioKey, fallback = "N/A") {
-    const fileMatch = err.match(/\b([0-9A-Za-z_-]+(?:\s+[0-9A-Za-z_-]+)?\.pdf)\b/i);
-    if (fileMatch) return fileMatch[1];
+    const fileMatches = [...String(err || "").matchAll(/\b([0-9A-Za-z_-]+(?:\s+[0-9A-Za-z_-]+)?\.pdf)\b/gi)].map(m => m[1]);
+    if (fileMatches.length > 0) {
+        if (fileMatches.length === 1 && /^\d+\.pdf$/i.test(fileMatches[0]) && servicioKey && servicioKey !== "General") {
+            return `${fileMatches[0].replace(/\.pdf$/i, "")} ${servicioKey.toLowerCase()}.pdf`;
+        }
+        return [...new Set(fileMatches)].join(", ");
+    }
+    if (/NO se encontr[oó] soporte/i.test(err) && servicioKey && servicioKey !== "General") {
+        return `5 ${servicioKey.toLowerCase()}.pdf`;
+    }
     const pdfs = r?.pdfsPorServicio?.[servicioKey] || {};
     const pdfKeys = Object.keys(pdfs);
     if (pdfKeys.length > 0) return pdfKeys.join(", ");

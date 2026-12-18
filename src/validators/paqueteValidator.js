@@ -403,14 +403,14 @@ export async function validarPorPaquete(
             if (cantEsperada > 0) {
                 if (!tieneArchivo) {
                     resultados[carpeta].erroresPorServicio["General"].push(
-                        `${s}: En la matriz está programado ${cantEsperada} atención(es), pero falta el soporte ${nombreSoporte}`
+                        `${s}: En matriz hay ${cantEsperada}, pero falta ${nombreSoporte}`
                     );
                 } else if (cantEncontrada !== cantEsperada) {
                     const detalleDiff = cantEncontrada > cantEsperada 
                         ? `(sobran ${cantEncontrada - cantEsperada})`
                         : `(faltan ${cantEsperada - cantEncontrada})`;
                     resultados[carpeta].erroresPorServicio["General"].push(
-                        `${s}: En la matriz está programado ${cantEsperada} atención(es), pero en el soporte ${nombreSoporte} se registraron ${cantEncontrada} ${detalleDiff}`
+                        `${s}: En matriz hay ${cantEsperada}, pero en ${nombreSoporte} hay ${cantEncontrada} ${detalleDiff}`
                     );
                 } else {
                     resultados[carpeta].exitosPorServicio["General"].push(
@@ -423,7 +423,7 @@ export async function validarPorPaquete(
                     convenio === "nueva-eps" && tipoPaquete === "EVENTO" && s === "VM";
                 if (tieneArchivo && cantEncontrada > 0 && !esVmRequisitoEventoNuevaEps) {
                     resultados[carpeta].erroresPorServicio["General"].push(
-                        `${s}: El soporte ${nombreSoporte} registra ${cantEncontrada} atención(es), pero en la matriz figura 0 programadas`
+                        `${s}: En matriz es 0, pero en ${nombreSoporte} hay ${cantEncontrada}`
                     );
                 }
             }
@@ -754,11 +754,11 @@ function validarNuevoPaquete(
             const tiene6Om = nombres.some((n) => REGEX_6_OM_EVENTO.test(n));
             if (!tiene5Vm) {
                 resultados[carpeta].erroresPorServicio["General"] = resultados[carpeta].erroresPorServicio["General"] || [];
-                resultados[carpeta].erroresPorServicio["General"].push("Falta 5 vm.pdf (o 5 VM con horas)");
+                resultados[carpeta].erroresPorServicio["General"].push("Falta 5 VM.pdf");
             }
             if (!tiene6Om) {
                 resultados[carpeta].erroresPorServicio["General"] = resultados[carpeta].erroresPorServicio["General"] || [];
-                resultados[carpeta].erroresPorServicio["General"].push("Falta 6 om.pdf (o 6 OM/VM con horas)");
+                resultados[carpeta].erroresPorServicio["General"].push("Falta 6 OM.pdf");
             }
         }
 
@@ -837,7 +837,8 @@ function validarNuevoPaquete(
             resultados[carpeta].pdfsPorServicio[servicio][num] = existe ? "✔" : "—";
             
             if (!existe) {
-                resultados[carpeta].erroresPorServicio[servicio].push(`Falta ${num}.pdf`);
+                const nombreArchivoFaltante = `${num} ${servicio.toLowerCase()}.pdf`;
+                resultados[carpeta].erroresPorServicio[servicio].push(`Falta ${nombreArchivoFaltante}`);
             } else {
                 resultados[carpeta].exitosPorServicio[servicio].push(`${num}.pdf encontrado`);
             }
@@ -910,7 +911,7 @@ async function validarPDFPaquete(
             (numArchivo === "2" || numArchivo === "5") &&
             servicio !== "PAQ"
         ) {
-            if (esArchivo2 && !contieneDocumento(textoPlanoNorm, nroDocumento)) {
+            if (!contieneDocumento(textoPlanoNorm, nroDocumento)) {
                 await asegurarOCR(nroDocumento, Math.min(pdf.numPages, 4));
             }
 
@@ -1141,9 +1142,9 @@ async function validarPDFPaquete(
                     }
                 }
 
-                // Si no se encontró el texto, intentar OCR solo si es el archivo 2
-                if (!textoEncontrado && esArchivo2) {
-                    await asegurarOCR();
+                // Si no se encontró el texto, intentar OCR (sin disparar OCR para fechas)
+                if (!textoEncontrado) {
+                    await asegurarOCR(textosABuscar.length === 1 ? textosABuscar[0] : "", Math.min(pdf.numPages, 4));
                     for (const buscar of textosABuscar) {
                         const buscarNorm = normalizeForSearch(buscar);
                         if (textoPlanoNorm.includes(buscarNorm)) {
@@ -1160,8 +1161,8 @@ async function validarPDFPaquete(
                     const nombreMostrar = file?.name || `${numArchivo}.pdf`;
                     const mensajeFalta =
                         textosABuscar.length === 1
-                            ? `${nombreMostrar}: no contiene el texto requerido "${textosABuscar[0]}"`
-                            : `${nombreMostrar}: no contiene ninguno de los textos requeridos (${textosABuscar
+                            ? `${nombreMostrar}: No se encontró "${textosABuscar[0]}"`
+                            : `${nombreMostrar}: No se encontró (${textosABuscar
                                   .map((t) => `"${t}"`)
                                   .join(" o ")})`;
 
@@ -1234,7 +1235,7 @@ async function validarPDFPaquete(
                                 resultados[carpeta].erroresPorServicio[
                                     servicio
                                 ].push(
-                                    `${file.name}: Cant autorizaciones ${cantAuto} < cant evoluciones ${cantHC}`
+                                    `${file.name}: Autorizaciones (${cantAuto}) menor que evoluciones (${cantHC})`
                                 );
                                 // Marcar el archivo con error
                                 if (resultados[carpeta].pdfsPorServicio[servicio]) {
@@ -1253,7 +1254,7 @@ async function validarPDFPaquete(
                             resultados[carpeta].alertasPorServicio[
                                 servicio
                             ].push(
-                                `${file.name}: Cant autorizaciones ${cantAuto} > cant evoluciones ${cantHC}`
+                                `${file.name}: Autorizaciones (${cantAuto}) mayor que evoluciones (${cantHC})`
                             );
                         }
                     } else {
@@ -1426,6 +1427,23 @@ async function validarArchivo3(
         const docNorm = normalizeForSearch(nroDocumento).replace(/[\s.]/g, "");
         let textoSinEspacios = textoNorm.replace(/[\s.]/g, "");
 
+        let paginasOcrProcesadas = 0;
+        const terminosOcrBuscados = new Set();
+        const asegurarOCR = async (terminoBuscado = "", maxPags = Math.min(pdf.numPages, 4)) => {
+            const claveTerm = String(terminoBuscado || "");
+            const esTerminoNuevo = Boolean(terminoBuscado) && !terminosOcrBuscados.has(claveTerm);
+            if (paginasOcrProcesadas < maxPags || esTerminoNuevo) {
+                terminosOcrBuscados.add(claveTerm);
+                const textoOCR = await extraerTextoOCRDePDF(pdf, maxPags, terminoBuscado, false, true, reportar);
+                paginasOcrProcesadas = Math.max(paginasOcrProcesadas, maxPags);
+                if (textoOCR && textoOCR.trim().length > 0) {
+                    texto = (texto + " " + textoOCR).trim();
+                    textoNorm = normalizeForSearch(texto);
+                    textoSinEspacios = textoNorm.replace(/[\s.]/g, "");
+                }
+            }
+        };
+
         reportar("Verificando afiliado ADRES...");
 
         resultados[carpeta].pdfs = resultados[carpeta].pdfs || {};
@@ -1435,7 +1453,10 @@ async function validarArchivo3(
 
         let tieneErrores3 = false;
 
-        // 1. Validar número de documento
+        // 1. Validar número de documento (con fallback OCR si no aparece en texto digital)
+        if (docNorm && !textoSinEspacios.includes(docNorm)) {
+            await asegurarOCR(nroDocumento, Math.min(pdf.numPages, 4));
+        }
         if (docNorm && !textoSinEspacios.includes(docNorm)) {
             resultados[carpeta].erroresPorServicio["General"].push(`3.pdf: no contiene número ${nroDocumento}`);
             tieneErrores3 = true;
@@ -1445,16 +1466,25 @@ async function validarArchivo3(
 
         // 2. Si es Nueva EPS, validar texto "Nueva EPS" y estado "ACTIVO" (alerta si está "INACTIVO")
         if (convenio === "nueva-eps") {
-            const contieneNuevaEps = textoNorm.includes("NUEVA EPS") || textoNorm.includes("NUEVAEPS");
+            let contieneNuevaEps = textoNorm.includes("NUEVA EPS") || textoNorm.includes("NUEVAEPS");
             if (!contieneNuevaEps) {
-                resultados[carpeta].erroresPorServicio["General"].push('3.pdf: no contiene el texto "Nueva EPS"');
+                await asegurarOCR("NUEVA EPS", Math.min(pdf.numPages, 4));
+                contieneNuevaEps = textoNorm.includes("NUEVA EPS") || textoNorm.includes("NUEVAEPS");
+            }
+            if (!contieneNuevaEps) {
+                resultados[carpeta].erroresPorServicio["General"].push('3.pdf: No se encontró "Nueva EPS"');
                 tieneErrores3 = true;
             } else {
                 resultados[carpeta].exitosPorServicio["General"].push('3.pdf: contiene "Nueva EPS"');
             }
 
-            const tieneInactivo = textoNorm.includes("INACTIVO") || textoNorm.includes("INACTIVA");
-            const tieneActivo = textoNorm.includes("ACTIVO") || textoNorm.includes("ACTIVA");
+            let tieneInactivo = textoNorm.includes("INACTIVO") || textoNorm.includes("INACTIVA");
+            let tieneActivo = textoNorm.includes("ACTIVO") || textoNorm.includes("ACTIVA");
+            if (!tieneInactivo && !tieneActivo) {
+                await asegurarOCR("ACTIVO", Math.min(pdf.numPages, 4));
+                tieneInactivo = textoNorm.includes("INACTIVO") || textoNorm.includes("INACTIVA");
+                tieneActivo = textoNorm.includes("ACTIVO") || textoNorm.includes("ACTIVA");
+            }
 
             if (tieneInactivo) {
                 resultados[carpeta].alertasPorServicio["General"] = resultados[carpeta].alertasPorServicio["General"] || [];

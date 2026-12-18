@@ -253,10 +253,11 @@ export function extraerCantidadAutorizacion(texto, textoEncontrado = "", servici
 export function formatearErrorConIconosPDF(texto) {
     if (!texto) return "";
     return texto.replace(
-        /\b([1-5](?:\s+[a-zA-Z0-9]+)?)\.pdf\b/gi,
+        /\b([1-9](?:\s+[a-zA-Z0-9]+)?)\.pdf\b/gi,
         (match, nombreBase) => {
+            const nombreBadge = String(nombreBase || "").toUpperCase();
             const fileName = `${nombreBase}.pdf`;
-            return `<button type="button" class="pdf-file-badge pdf-file-badge-clickable" onclick="window.abrirPDFModalPorNombre && window.abrirPDFModalPorNombre(event, '${fileName}', this); return false;" title="Clic para abrir y revisar ${fileName}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pdf-file-badge-icon"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>${nombreBase}</button>`;
+            return `<button type="button" class="pdf-file-badge pdf-file-badge-clickable" onclick="window.abrirPDFModalPorNombre && window.abrirPDFModalPorNombre(event, '${fileName}', this); return false;" title="Clic para abrir y revisar ${fileName}"><svg viewBox="0 0 24 24" class="pdf-file-badge-icon" aria-hidden="true"><path d="M5 2h9l5 5v7H5V2z" fill="#ffffff" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><line x1="8" y1="8.5" x2="14.5" y2="8.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><line x1="8" y1="11" x2="13" y2="11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><rect x="2.5" y="13.5" width="19" height="8.5" rx="2.2" fill="currentColor"/><text x="12" y="19.8" text-anchor="middle" font-size="6.4" font-weight="800" font-family="system-ui, sans-serif" fill="#ffffff" letter-spacing="0.4">PDF</text></svg>${nombreBadge}</button>`;
         }
     );
 }

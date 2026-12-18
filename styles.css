@@ -322,6 +322,11 @@ body {
     color: var(--text-muted);
 }
 
+.studio-dropzone,
+.studio-dropzone * {
+    cursor: pointer !important;
+}
+
 .studio-dropzone input[type="file"] {
     position: absolute;
     top: 0;
@@ -329,7 +334,12 @@ body {
     width: 100%;
     height: 100%;
     opacity: 0;
-    cursor: pointer;
+    cursor: pointer !important;
+}
+
+.studio-dropzone input[type="file"]::file-selector-button,
+.studio-dropzone input[type="file"]::-webkit-file-upload-button {
+    cursor: pointer !important;
 }
 
 .dropzone-icon {
@@ -809,16 +819,16 @@ tbody tr:hover td {
 }
 
 /* ================= SOMBREADO DE REGISTRO SELECCIONADO / ACTIVO ================= */
-/* Grupo de lote/carpeta seleccionado: Azul Acero Corporativo más marcado */
+/* Grupo de lote/carpeta seleccionado: Azul sutil pero enfático */
 tbody tr.selected-folder td {
-    background: #c4d7f5 !important;
-    color: #0f2444 !important;
+    background: rgba(37, 99, 235, 0.08) !important;
+    color: inherit !important;
 }
 
 tbody tr.selected-folder td.carpeta-cell {
-    border-left: 4px solid #1e40af !important;
-    background: #a8c5f0 !important;
-    color: #1e3a8a !important;
+    border-left: 3px solid #2563eb !important;
+    background: rgba(37, 99, 235, 0.13) !important;
+    color: #1e40af !important;
     font-weight: 700 !important;
 }
 
@@ -837,13 +847,13 @@ tbody tr.selected-service td.servicio-nombre {
 
 /* Modo oscuro */
 body.theme-dark tbody tr.selected-folder td {
-    background: #1e3658 !important;
+    background: rgba(59, 130, 246, 0.12) !important;
     color: #e2e8f0 !important;
 }
 
 body.theme-dark tbody tr.selected-folder td.carpeta-cell {
-    border-left: 4px solid #60a5fa !important;
-    background: #294e82 !important;
+    border-left: 3px solid #60a5fa !important;
+    background: rgba(59, 130, 246, 0.20) !important;
     color: #bfdbfe !important;
     font-weight: 700 !important;
 }
@@ -965,7 +975,36 @@ td.missing {
 }
 
 .alerta-item:hover .btn-copy-error-single,
-.alerta-item:hover .btn-toggle-error-omitir {
+.alerta-item:hover .btn-info-error {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted, #94a3b8);
+    cursor: help;
+    padding: 0;
+    border-radius: 50%;
+    opacity: 0.75;
+    transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+    flex-shrink: 0;
+}
+
+.btn-info-error:hover {
+    opacity: 1;
+    color: var(--accent, #2563eb);
+    background: rgba(37, 99, 235, 0.1);
+}
+
+.btn-copy-pill.is-all-hidden {
+    background: rgba(239, 68, 68, 0.14) !important;
+    border-color: rgba(239, 68, 68, 0.45) !important;
+    color: #ef4444 !important;
+}
+
+.btn-toggle-error-omitir {
     opacity: 0.85;
 }
 
@@ -1009,7 +1048,36 @@ td.missing {
 }
 
 .error-item:hover .btn-copy-error-single,
-.error-item:hover .btn-toggle-error-omitir {
+.error-item:hover .btn-info-error {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted, #94a3b8);
+    cursor: help;
+    padding: 0;
+    border-radius: 50%;
+    opacity: 0.75;
+    transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+    flex-shrink: 0;
+}
+
+.btn-info-error:hover {
+    opacity: 1;
+    color: var(--accent, #2563eb);
+    background: rgba(37, 99, 235, 0.1);
+}
+
+.btn-copy-pill.is-all-hidden {
+    background: rgba(239, 68, 68, 0.14) !important;
+    border-color: rgba(239, 68, 68, 0.45) !important;
+    color: #ef4444 !important;
+}
+
+.btn-toggle-error-omitir {
     opacity: 0.85;
 }
 
@@ -1021,6 +1089,15 @@ td.missing {
     flex-shrink: 0;
 }
 
+.error-item.error-item-highlighted {
+    background: rgba(239, 68, 68, 0.14);
+    border-left: 3px solid #ef4444;
+    border-radius: 4px;
+    padding: 3px 6px;
+    margin: 1px -6px;
+    box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.22);
+}
+
 .error-item-omitido {
     opacity: 0.45;
     text-decoration: line-through;
@@ -1030,6 +1107,35 @@ td.missing {
 .error-item-omitido .error-icon {
     text-decoration: none !important;
     color: var(--text-muted, #94a3b8) !important;
+}
+
+.btn-info-error {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted, #94a3b8);
+    cursor: help;
+    padding: 0;
+    border-radius: 50%;
+    opacity: 0.75;
+    transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+    flex-shrink: 0;
+}
+
+.btn-info-error:hover {
+    opacity: 1;
+    color: var(--accent, #2563eb);
+    background: rgba(37, 99, 235, 0.1);
+}
+
+.btn-copy-pill.is-all-hidden {
+    background: rgba(239, 68, 68, 0.14) !important;
+    border-color: rgba(239, 68, 68, 0.45) !important;
+    color: #ef4444 !important;
 }
 
 .btn-toggle-error-omitir {
@@ -3556,43 +3662,17 @@ body.theme-dark .fecha-text {
     cursor: help;
 }
 
-/* Fechas duplicadas */
-.fecha-text.fecha-duplicada {
-    background: #fee2e2 !important;
-    color: #991b1b !important;
-    border: 1px solid #ef4444 !important;
-    border-radius: 4px !important;
-    padding: 1px 5px !important;
-    font-weight: 600 !important;
-    box-shadow: 0 1px 2px rgba(239, 68, 68, 0.2) !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    cursor: help;
-}
-
-/* Fechas desordenadas Y duplicadas */
-.fecha-text.fecha-desordenada.fecha-duplicada {
-    background: #ffe4e6 !important;
-    color: #881337 !important;
-    border: 1px solid #e11d48 !important;
-    border-radius: 4px !important;
-    padding: 1px 5px !important;
-    font-weight: 700 !important;
-    box-shadow: 0 1px 3px rgba(225, 29, 72, 0.25) !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    cursor: help;
-}
-
-/* Fechas fuera del periodo permitido */
+/* Fechas duplicadas, desordenadas+duplicadas y fuera de periodo: mismo diseño de errores */
+.fecha-text.fecha-duplicada,
+.fecha-text.fecha-desordenada.fecha-duplicada,
 .fecha-text.fecha-fuera-periodo {
-    background: #fdf2f8 !important;
-    color: #be123c !important;
-    border: 1px solid #f43f5e !important;
+    background: rgba(239, 68, 68, 0.025) !important;
+    color: var(--danger-text, #ef4444) !important;
+    border: 1px solid rgba(239, 68, 68, 0.30) !important;
     border-radius: 4px !important;
     padding: 1px 5px !important;
     font-weight: 700 !important;
-    box-shadow: 0 1px 3px rgba(244, 63, 94, 0.3) !important;
+    box-shadow: none !important;
     display: inline-flex !important;
     align-items: center !important;
     cursor: help;
@@ -3611,38 +3691,26 @@ body.theme-dark .fecha-text.fecha-desordenada {
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4) !important;
 }
 
-body.theme-dark .fecha-text.fecha-duplicada {
-    background: rgba(239, 68, 68, 0.25) !important;
-    color: #f87171 !important;
-    border-color: #dc2626 !important;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4) !important;
-}
-
-body.theme-dark .fecha-text.fecha-desordenada.fecha-duplicada {
-    background: rgba(225, 29, 72, 0.3) !important;
-    color: #fb7185 !important;
-    border-color: #e11d48 !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5) !important;
-}
-
+body.theme-dark .fecha-text.fecha-duplicada,
+body.theme-dark .fecha-text.fecha-desordenada.fecha-duplicada,
 body.theme-dark .fecha-text.fecha-fuera-periodo {
-    background: rgba(244, 63, 94, 0.25) !important;
-    color: #fda4af !important;
-    border-color: #f43f5e !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5) !important;
+    background: rgba(239, 68, 68, 0.08) !important;
+    color: var(--danger-text, #f87171) !important;
+    border-color: rgba(239, 68, 68, 0.30) !important;
+    box-shadow: none !important;
 }
 
 /* Tarjeta de Periodo en Sidebar */
 .periodo-sidebar-card {
-    margin-top: 10px;
-    padding: 10px 12px;
+    margin-top: 8px;
+    padding: 8px 10px;
     background: var(--bg-card);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
     transition: var(--transition);
 }
 
@@ -3653,12 +3721,12 @@ body.theme-dark .fecha-text.fecha-fuera-periodo {
 .periodo-card-header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    overflow: hidden;
+    justify-content: space-between;
+    gap: 6px;
 }
 
 .periodo-card-icon {
-    font-size: 16px;
+    font-size: 13px;
     flex-shrink: 0;
 }
 
@@ -3666,37 +3734,39 @@ body.theme-dark .fecha-text.fecha-fuera-periodo {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    flex: 1;
 }
 
 .periodo-card-label {
     font-size: 10.5px;
     font-weight: 600;
-    text-transform: uppercase;
+    text-transform: none;
     color: var(--text-muted);
-    letter-spacing: 0.3px;
+    letter-spacing: 0;
 }
 
 .periodo-card-val {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
     color: var(--accent);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    line-height: 1.25;
 }
 
 .btn-periodo-edit {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px 8px;
-    font-size: 11px;
+    gap: 3px;
+    padding: 2px 7px;
+    font-size: 10px;
     font-weight: 600;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
     background: var(--bg-subtle);
     color: var(--text-primary);
     cursor: pointer;
+    flex-shrink: 0;
+    white-space: nowrap;
     transition: var(--transition);
     flex-shrink: 0;
 }
@@ -4236,56 +4306,115 @@ tr.processing td {
     width: 345px !important;
     max-width: 345px !important;
 }
-/* ================= SIDEBAR MÁS DELGADO Y RESPONSIVE ================= */
+/* ================= SIDEBAR MÁS DELGADO Y COMPACTO ================= */
 .sidebar-panel {
-    width: 250px !important;
-    min-width: 250px !important;
-    max-width: 250px !important;
+    width: 215px !important;
+    min-width: 215px !important;
+    max-width: 215px !important;
 }
 
 .sidebar-header {
-    padding: 12px 14px !important;
+    padding: 9px 11px !important;
 }
 
 .sidebar-content {
-    padding: 14px 14px !important;
-    gap: 14px !important;
+    padding: 10px 10px !important;
+    gap: 10px !important;
+}
+
+.sidebar-section-title {
+    font-size: 10px !important;
+    margin-bottom: 5px !important;
+    letter-spacing: 0.6px !important;
+}
+
+.studio-brand {
+    gap: 7px !important;
 }
 
 .studio-brand-title {
-    font-size: 13.5px !important;
+    font-size: 12.5px !important;
 }
 
 .studio-brand-icon {
-    width: 26px !important;
-    height: 26px !important;
+    width: 24px !important;
+    height: 24px !important;
 }
 
 .control-field {
-    margin-bottom: 10px !important;
-    gap: 4px !important;
+    margin-bottom: 7px !important;
+    gap: 2px !important;
+}
+
+.control-field label {
+    font-size: 10.5px !important;
 }
 
 .studio-select {
-    padding: 6px 8px !important;
-    font-size: 11.5px !important;
+    padding: 4px 6px !important;
+    font-size: 11px !important;
 }
 
 .studio-dropzone {
-    padding: 14px 10px !important;
+    padding: 9px 8px !important;
+    gap: 3px !important;
+}
+
+.studio-dropzone .dropzone-icon svg {
+    width: 15px !important;
+    height: 15px !important;
 }
 
 .dropzone-title {
-    font-size: 12px !important;
+    font-size: 11.5px !important;
 }
 
 .dropzone-subtitle {
+    font-size: 9.5px !important;
+}
+
+.matriz-card-loaded,
+.periodo-sidebar-card {
+    padding: 7px 8px !important;
+    gap: 5px !important;
+    margin-top: 6px !important;
+}
+
+.matriz-file-name {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+}
+
+.matriz-file-caption {
     font-size: 10px !important;
+    line-height: 1.25 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+}
+
+.matriz-card-actions {
+    display: flex !important;
+    gap: 4px !important;
+}
+
+.btn-matriz-action {
+    padding: 4px 5px !important;
+    font-size: 10px !important;
+    white-space: nowrap !important;
+    flex: 1;
+    justify-content: center;
+}
+
+.sidebar-actions {
+    gap: 5px !important;
+    padding-top: 4px !important;
 }
 
 .btn-studio {
-    padding: 7px 10px !important;
-    font-size: 11.5px !important;
+    padding: 6px 8px !important;
+    font-size: 11px !important;
 }
 
 /* ================= DISEÑO TOTALMENTE RESPONSIVE ================= */
@@ -4377,10 +4506,38 @@ tr.processing td {
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
-/* Evitar que el texto de errores se corte bruscamente y forzar negrilla */
+/* Evitar que el texto de errores se corte bruscamente y organizar cada ítem */
 .error-item,
-.exito-item,
 .alerta-item {
+    word-break: break-word !important;
+    overflow-wrap: break-word !important;
+    white-space: normal !important;
+    line-height: 1.35 !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    padding: 4px 7px !important;
+    margin-bottom: 4px !important;
+    border-radius: 5px !important;
+    gap: 6px !important;
+    align-items: flex-start !important;
+}
+
+.error-item:last-child,
+.alerta-item:last-child {
+    margin-bottom: 0 !important;
+}
+
+.error-item {
+    background: rgba(239, 68, 68, 0.025);
+    border: 1px solid rgba(239, 68, 68, 0.30);
+}
+
+.alerta-item {
+    background: rgba(245, 158, 11, 0.06);
+    border: 1px solid rgba(245, 158, 11, 0.2);
+}
+
+.exito-item {
     word-break: break-word !important;
     overflow-wrap: break-word !important;
     white-space: normal !important;
@@ -4395,6 +4552,30 @@ tr.processing td {
 .alerta-item span,
 .alerta-item strong {
     font-weight: 700 !important;
+}
+
+/* Separación clara entre registros de distintos pacientes */
+#tabla tbody tr.grupo-impar:not(.selected-folder) td,
+#tabla tbody tr.grupo-par:not(.selected-folder) td {
+    background-color: var(--bg-card, #ffffff) !important;
+}
+
+#tabla tbody tr:has(> td.carpeta-cell):not(:first-child) td {
+    border-top: 12px solid #d6dee8 !important;
+    box-shadow: inset 0 1px 0 #bec9d8;
+}
+
+body.theme-dark #tabla tbody tr:has(> td.carpeta-cell):not(:first-child) td {
+    border-top: 12px solid #090e1a !important;
+    box-shadow: inset 0 1px 0 rgba(148, 163, 184, 0.26);
+}
+
+#tabla tbody tr.grupo-par td.carpeta-cell {
+    border-left: 3px solid rgba(37, 99, 235, 0.35) !important;
+}
+
+#tabla tbody tr.grupo-impar td.carpeta-cell {
+    border-left: 3px solid rgba(100, 116, 139, 0.35) !important;
 }
 /* ================= REDISEÑO TOTAL PREMIUM: PANEL DE TIPOS DE INCIDENCIAS ================= */
 #resumen {
@@ -4467,7 +4648,7 @@ tr.processing td {
     transition: transform 0.2s ease;
 }
 
-.resumen-errores.colapsado .btn-resumen-collapse svg {
+.resumen-errores:not(.colapsado) .btn-resumen-collapse svg {
     transform: rotate(180deg);
 }
 
@@ -4673,7 +4854,7 @@ tr.processing td {
 .paquete-service-row td.carpeta-cell {
     vertical-align: top !important;
     padding-top: 10px !important;
-    background: var(--bg-subtle) !important;
+    background: var(--bg-card, #ffffff) !important;
     border-right: 1px solid var(--border-subtle) !important;
 }
 
@@ -6343,19 +6524,28 @@ body.theme-light .tooltip-copy {
 .pdf-file-badge {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     font-family: inherit;
     font-weight: 700;
-    font-size: 0.92em;
+    font-size: 10px;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
     color: #ef4444;
-    background: rgba(239, 68, 68, 0.1);
-    border: 1px solid rgba(239, 68, 68, 0.25);
-    padding: 1px 5px;
-    border-radius: 4px;
-    vertical-align: baseline;
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.28);
+    padding: 1px 7px;
+    border-radius: 999px;
+    vertical-align: middle;
     margin: 0 2px;
-    line-height: 1.2;
+    line-height: 1.3;
     white-space: nowrap;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.alerta-item .pdf-file-badge {
+    color: #d97706;
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.32);
 }
 
 body.theme-light .pdf-file-badge {
@@ -6364,13 +6554,33 @@ body.theme-light .pdf-file-badge {
     border-color: #fecaca;
 }
 
+body.theme-light .alerta-item .pdf-file-badge {
+    color: #b45309;
+    background: #fffbeb;
+    border-color: #fde68a;
+}
+
 .pdf-file-badge-icon {
-    width: 11px;
-    height: 11px;
-    stroke: currentColor;
+    width: 15px;
+    height: 15px;
     flex-shrink: 0;
     display: inline-block;
-    vertical-align: -1px;
+}
+
+.pdf-file-badge-ext {
+    font-size: 7.5px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 1px 3px;
+    border-radius: 3px;
+    background: rgba(239, 68, 68, 0.14);
+    color: #dc2626;
+    letter-spacing: 0.03em;
+}
+
+.alerta-item .pdf-file-badge-ext {
+    background: rgba(245, 158, 11, 0.18);
+    color: #b45309;
 }
 
 /* Modal de Progreso de Descarga (Excel y PDF) */

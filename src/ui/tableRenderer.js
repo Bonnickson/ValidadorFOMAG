@@ -117,7 +117,7 @@ const renderErrorItem = (errorText, carpeta = "", servicio = "", omitido = false
 
     const omitidoClass = omitido ? " error-item-omitido" : "";
 
-    return `<div class="error-item${omitidoClass}" data-error-type="${tipo}" data-error-type-normalized="${tipoNorm}"><span class="error-icon">${omitido ? '👁️‍🗨️' : '✕'}</span> <span class="error-text-content">${errorFormateado}</span><div class="error-item-actions">${omitirBtn}${copyBtn}</div></div>`;
+    return `<div class="error-item${omitidoClass}" data-error-type="${tipo}" data-error-type-normalized="${tipoNorm}"><span class="error-icon">${omitido ? '👁️‍🗨️' : ''}</span><span class="error-text-content">${errorFormateado}</span><div class="error-item-actions">${omitirBtn}${copyBtn}</div></div>`;
 };
 
 const renderErrorItems = (errors = [], carpeta = "", servicio = "", erroresOmitidos = new Set()) =>
@@ -424,6 +424,17 @@ function renderPaqueteFilas(
 
     // Excluir 'General' de la lista de filas para no crear una fila separada de paquete
     const serviciosReales = [...r.servicios].filter(s => s !== "General");
+
+    if (serviciosReales.length === 0 && r.datosMatriz) {
+        const esEv = tipoDisplay === "EVENTO" || (!r.datosMatriz.paqueteRaw && r.datosMatriz.esFacturarEvento) || (r.datosMatriz.esFacturarEvento && !r.datosMatriz.paquete);
+        const fuente = esEv ? (r.datosMatriz.serviciosEvento || {}) : (r.datosMatriz.servicios || {});
+        Object.entries(fuente).forEach(([cod, cant]) => {
+            if ((cant || 0) > 0 && !(cod === "SUCCION" && fuente.TRS > 0)) {
+                serviciosReales.push(cod);
+            }
+        });
+    }
+
     const serviciosArray = serviciosReales.sort((a, b) => {
         const indexA = ordenServicios.indexOf(a);
         const indexB = ordenServicios.indexOf(b);
@@ -531,11 +542,12 @@ function renderPaqueteFilas(
 
     const auditorBadgeHTML = `<div class="auditor-tag" style="font-size:9.5px; font-weight:700; color:var(--text-muted); background:var(--bg-subtle); border:1px solid var(--border-subtle); padding:1px 5px; border-radius:3px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="Auditor / Responsable: ${responsableNombre}">👤 ${responsableNombre}</div>`;
 
-    const nombreLimpio = (r.carpetaNombre || carpeta)
-        .replace(/\s*\([^)]*CPF\w*[^)]*\)/gi, "")
-        .replace(/\s*\(CPF\w*\)/gi, "")
-        .replace(/\s*\(EVENTO\)/gi, "")
-        .trim();
+    const nombreLimpio = (r.esDesdeMatriz && r.nroDocumento)
+        ? String(r.nroDocumento).trim()
+        : (r.carpetaNombre || carpeta)
+            .replace(/\s*\([^)]*CPF\w*[^)]*\)/gi, "")
+            .replace(/\s*\((?:CPF\w*|EVENTO|E\d+|EC\d+|AD\d+|SIN_PAQUETE)\)/gi, "")
+            .trim();
 
     const esFilaEventoEnTabla = paqueteCodigo === "EVENTO" || (r.datosMatriz && !r.datosMatriz.paqueteRaw && r.datosMatriz.esFacturarEvento) || (r.datosMatriz?.esFacturarEvento && !r.datosMatriz?.paquete);
     let descTexto = estaParametrizado ? (paqueteInfo.descripcion || paqueteInfo.nombre) : "No parametrizado";
@@ -601,7 +613,7 @@ function renderPaqueteFilas(
         <td class="archivos-cell center-cell">${badgesPaqueteHTML}</td>
         <td class="count-evol-cell">—</td>
         <td class="fechas">—</td>
-        <td class="errores-cell">${erroresGeneralesHeaderHTML || (estadoGeneral === "sin-errores" ? '<div class="badge-exito">✔ Todo correcto</div>' : "—")}</td>
+        <td class="errores-cell">${erroresGeneralesHeaderHTML || (estadoGeneral === "sin-errores" ? '<div class="badge-exito" title="Todo correcto">✔</div>' : "—")}</td>
     `;
     tablaBody.appendChild(trHeader);
 
@@ -624,7 +636,9 @@ function renderPaqueteFilas(
 
         const fechas5 = r.fechasPorServicio[s] || [];
         const cantUnicas = [...new Set(fechas5)].length;
-        const servsMat = r.datosMatriz?.servicios || {};
+        const servsMat = esFilaEventoEnTabla
+            ? (r.datosMatriz?.serviciosEvento || {})
+            : (r.datosMatriz?.servicios || {});
         const keyMatUpper = s === "SUCCION" ? "TRS" : s.toUpperCase();
         const keyMatLower = keyMatUpper.toLowerCase();
         const progMat = servsMat[keyMatUpper] ?? servsMat[keyMatLower] ?? servsMat[s] ?? null;
@@ -651,8 +665,8 @@ function renderPaqueteFilas(
         }
         tr.setAttribute("data-estado", estado);
 
-        // Mostrar archivos según servicio (si es evento y tiene o requiere autorización 2, incluir '2')
-        const tiene2Servicio = Boolean(r.pdfsPorServicio[s]?.["2"]) || esFilaEventoEnTabla;
+        // Mostrar archivos según servicio (si ya hay 2 PAQ y no existe 2 [srv].pdf individual, no mostrar '2 —')
+        const tiene2Servicio = Boolean(r.pdfsPorServicio[s]?.["2"]) || (esFilaEventoEnTabla && !tiene2Paq);
         const archivosEsperados = tiene2Servicio ? ["2", "4", "5"] : ["4", "5"];
         const archivosHTML = archivosEsperados
             .map((num) => {
@@ -723,7 +737,7 @@ function renderPaqueteFilas(
 
         const soloExitos = exitosHTML && !alertasHTML && !erroresHTML;
         const badgeExito = soloExitos
-            ? `<div class="badge-exito">✔ Todo correcto</div>`
+            ? `<div class="badge-exito" title="Todo correcto">✔</div>`
             : "";
 
         const erroresServicioHTML =
@@ -949,7 +963,7 @@ function renderEventoFomagFilas(tablaBody, carpeta, r, mostrarExitos = false) {
         // El badge se oculta cuando mostrarExitos es true (porque se ven los éxitos detallados)
         const badgeExito =
             soloExitos && !mostrarExitos
-                ? `<div class="badge-exito">✔ Todo correcto</div>`
+                ? `<div class="badge-exito" title="Todo correcto">✔</div>`
                 : "";
         // Siempre incluir exitosHTML (aunque esté oculto) para que el filtro pueda mostrarlo
         const contenidoHTML =

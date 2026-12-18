@@ -120,6 +120,26 @@ const REGLAS_ARCHIVO_5 = {
         debeContener: ["CUIDADOR", "TURNO POR AUXILIAR DE ENFERMERÍA", "Registro de Enfermería"],
         igualarConFechas: true,
     },
+    CUID6: {
+        debeContener: ["CUIDADOR", "TURNO POR AUXILIAR DE ENFERMERÍA", "Registro de Enfermería"],
+        igualarConFechas: true,
+    },
+    CUID8: {
+        debeContener: ["CUIDADOR", "TURNO POR AUXILIAR DE ENFERMERÍA", "Registro de Enfermería"],
+        igualarConFechas: true,
+    },
+    CUID12: {
+        debeContener: ["CUIDADOR", "TURNO POR AUXILIAR DE ENFERMERÍA", "Registro de Enfermería"],
+        igualarConFechas: true,
+    },
+    CUID12N: {
+        debeContener: ["CUIDADOR", "TURNO POR AUXILIAR DE ENFERMERÍA", "Registro de Enfermería"],
+        igualarConFechas: true,
+    },
+    CUID24: {
+        debeContener: ["CUIDADOR", "TURNO POR AUXILIAR DE ENFERMERÍA", "Registro de Enfermería"],
+        igualarConFechas: true,
+    },
     CH: {
         debeContener: [
             "Curación de Heridas",

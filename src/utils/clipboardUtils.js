@@ -224,9 +224,14 @@ export async function copiarErrorIndividual(event, carpeta, servicioKey, errorTe
 
         // Archivo
         const textoLimpio = (errorTexto || "").trim();
-        const fileMatch = textoLimpio.match(/(?:^|\b(?:Falta|Archivo)\s+)(\d+(?:\s+[A-Za-z0-9_-]+)?\.pdf|[A-Za-z0-9_-]+\.pdf)\b/i)
-            || textoLimpio.match(/\b([0-9A-Za-z_-]+(?:\s+[0-9A-Za-z_-]+)?\.pdf)\b/i);
-        let archivo = fileMatch ? fileMatch[1] : "";
+        const todosMatches = [...textoLimpio.matchAll(/\b([0-9A-Za-z_-]+(?:\s+[0-9A-Za-z_-]+)?\.pdf)\b/gi)].map(m => m[1]);
+        let archivo = todosMatches.length > 0 ? [...new Set(todosMatches)].join(", ") : "";
+        if (archivo && /^\d+\.pdf$/i.test(archivo) && servicioKey && servicioKey !== "General") {
+            archivo = `${archivo.replace(/\.pdf$/i, "")} ${servicioKey.toLowerCase()}.pdf`;
+        }
+        if (!archivo && /NO se encontr[oó] soporte/i.test(textoLimpio) && servicioKey && servicioKey !== "General") {
+            archivo = `5 ${servicioKey.toLowerCase()}.pdf`;
+        }
         if (!archivo) {
             if (servicioKey && servicioKey !== "General" && r?.pdfsPorServicio?.[servicioKey]) {
                 const pdfKeys = Object.keys(r.pdfsPorServicio[servicioKey]);
@@ -237,7 +242,7 @@ export async function copiarErrorIndividual(event, carpeta, servicioKey, errorTe
         }
 
         const esSoloFaltaArchivo = archivo && archivo !== "N/A" &&
-            textoLimpio.toLowerCase() === `falta ${archivo.toLowerCase()}`;
+            /^falta\s+/i.test(textoLimpio) && textoLimpio.toLowerCase().includes(archivo.toLowerCase());
 
         const linea = esSoloFaltaArchivo
             ? `${responsable} - ${documento} - ${paquete} - ${servicio} - ${textoLimpio}`
