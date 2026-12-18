@@ -2220,14 +2220,29 @@ export function mostrarModalPrevalidacionMatriz(matrizData, registrosOmitidosSet
 
         let packageDescText = (PAQUETES_INFO[pkgCode] || {}).descripcion || "No parametrizado";
         let packageDescStyle = PAQUETES_INFO[pkgCode] ? "" : "color:#ef4444; font-weight:700;";
+        let sinPaqueteNiEventos = false;
         if (esFilaSoloEvento) {
             const evs = p.serviciosEvento || {};
             const listaNombres = Object.entries(evs)
                 .filter(([_, cant]) => cant > 0)
                 .map(([cod]) => nombresEventoCompleto[cod] || cod);
-            packageDescText = listaNombres.length > 0 ? listaNombres.join("<br>") : "Validación por Evento";
-            packageDescStyle = "white-space: normal; line-height: 1.25; color: var(--text-secondary);";
+            if (listaNombres.length > 0) {
+                packageDescText = listaNombres.join("<br>");
+                packageDescStyle = "white-space: normal; line-height: 1.25; color: var(--text-secondary);";
+            } else {
+                sinPaqueteNiEventos = true;
+                packageDescText = "Sin paquete ni eventos";
+                packageDescStyle = "white-space: normal; line-height: 1.25; color: #ef4444; font-weight: 700;";
+            }
         }
+
+        const tagCodeDisplay = sinPaqueteNiEventos ? "SIN ASIGNAR" : pkgCode;
+        const tagClsDisplay = sinPaqueteNiEventos ? "pkg-sin-datos" : pkgCls;
+        const tagRulesBtn = sinPaqueteNiEventos
+            ? ""
+            : `<button type="button" class="btn-package-rules" onclick="mostrarModalReglasPaquete('${pkgCode}')" title="Ver reglas y detalles de ${pkgCode}">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:10px;height:10px;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                                </button>`;
 
         return `
             <tr class="preval-row ${estaOmitido ? 'fila-omitida' : (tieneErroresFila ? 'con-novedad' : (tieneAlertasFila ? 'con-alerta' : 'valido'))}" data-row-idx="${idx}" data-doc="${p.documento || ''}" data-nombre="${(p.nombre || '').toLowerCase()}" data-pkg="${pkgCode}" data-estado="${estadoDataAttr}">
@@ -2240,13 +2255,11 @@ export function mostrarModalPrevalidacionMatriz(matrizData, registrosOmitidosSet
                 <td class="preval-cell-doc">
                     <div class="doc-badge-stack preval-doc-badge-stack">
                         <div class="doc-package-container">
-                            <div class="doc-package-tag ${pkgCls}">
-                                <span class="package-name">${pkgCode}</span>
-                                <button type="button" class="btn-package-rules" onclick="mostrarModalReglasPaquete('${pkgCode}')" title="Ver reglas y detalles de ${pkgCode}">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:10px;height:10px;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-                                </button>
+                            <div class="doc-package-tag ${tagClsDisplay}">
+                                <span class="package-name">${tagCodeDisplay}</span>
+                                ${tagRulesBtn}
                             </div>
-                            <div class="doc-package-desc" style="${packageDescStyle}" title="${(PAQUETES_INFO[pkgCode] || {}).nombre || 'No parametrizado'}">${packageDescText}</div>
+                            <div class="doc-package-desc" style="${packageDescStyle}" title="${sinPaqueteNiEventos ? 'Sin paquete ni eventos asignados en la matriz' : ((PAQUETES_INFO[pkgCode] || {}).nombre || 'No parametrizado')}">${packageDescText}</div>
                         </div>
                         <div class="doc-title-line preval-doc-title-line">
                             <span class="carpeta-nombre preval-doc-num">${p.documento || "—"}</span>

@@ -11,6 +11,7 @@ let currentPdfRotation = 0;
 let isRenderingDocument = false;
 let currentPdfTexto = "";
 let mostrandoTexto = false;
+let currentPdfTitulo = "";
 
 /**
  * Renderiza todas las páginas del PDF con scroll continuo centrado
@@ -87,7 +88,7 @@ export async function renderizarDocumentoPDF() {
                     viewport: viewport,
                 });
                 await textLayerTask.promise;
-                resaltarHallazgosEnCapaTexto(textLayerDiv, currentPdfDocumento);
+                resaltarHallazgosEnCapaTexto(textLayerDiv, currentPdfDocumento, currentPdfTitulo);
             } catch (textErr) {
                 console.warn(`No se pudo renderizar la capa de texto en la página ${pageNum}:`, textErr);
             }
@@ -353,29 +354,56 @@ window.navegarFechaPDF = function (delta) {
 /**
  * Resalta de forma sutil (azul) fechas, número de documento y frases clave en la capa de texto del PDF.
  */
-function resaltarHallazgosEnCapaTexto(textLayerDiv, nroDocumento) {
+function resaltarHallazgosEnCapaTexto(textLayerDiv, nroDocumento, tituloArchivo = "") {
     if (!textLayerDiv) return;
+    const matchNum = (tituloArchivo || "").trim().match(/^([23456])(?:\s+([a-z0-9]+))?/i);
+    const numSoporte = matchNum ? matchNum[1] : null;
+    const servicioArchivo = matchNum && matchNum[2] ? matchNum[2].toUpperCase() : null;
+    const resaltarFechas = !["2", "3", "4"].includes(numSoporte);
+
     const regexFecha = /\b(?:\d{4}[\/-]\d{1,2}[\/-]\d{1,2}|\d{1,2}[\/-]\d{1,2}[\/-]\d{4})\b/;
     const docLimpio = nroDocumento ? String(nroDocumento).replace(/\D/g, "") : "";
-    const frasesClave = [
-        "nueva eps",
-        "registro de",
-        "registros asistenciales",
-        "historia cl",
-        "evolución médica",
-        "evolucion medica",
-        "atención domiciliaria",
-        "atencion domiciliaria",
-        "terapia f",
-        "terapia respiratoria",
-        "terapia ocupacional",
-        "fonoaudiolog",
-        "psicolog",
-        "trabajo social",
-        "enfermer",
-        "cuidador",
-        "turno por auxiliar",
-    ];
+
+    const frasesPorServicio = {
+        VM: ["evolución médica", "evolucion medica", "atención domiciliaria", "atencion domiciliaria", "medicina general"],
+        VMRJ: ["evolución médica", "evolucion medica", "atención domiciliaria", "atencion domiciliaria", "medicina general"],
+        TF: ["terapia f"],
+        TR: ["terapia respiratoria"],
+        TRS: ["terapia respiratoria", "succión", "succion"],
+        SUCCION: ["terapia respiratoria", "succión", "succion"],
+        TO: ["terapia ocupacional"],
+        FON: ["fonoaudiolog"],
+        PSI: ["psicolog"],
+        TS: ["trabajo social"],
+        NUT: ["nutrición", "nutricion"],
+        VENF: ["enfermer"],
+        ENF: ["enfermer", "turno por auxiliar"],
+        APL: ["aplicación", "aplicacion", "medicamento"],
+        CUI: ["cuidador"],
+    };
+
+    const obtenerFrasesServicio = (srv) => {
+        if (!srv) return [];
+        if (frasesPorServicio[srv]) return frasesPorServicio[srv];
+        if (srv.startsWith("ENF")) return frasesPorServicio.ENF;
+        if (srv.startsWith("CUI")) return frasesPorServicio.CUI;
+        return [];
+    };
+
+    let frasesActivas = [];
+    if (numSoporte === "3") {
+        frasesActivas = ["nueva eps", "activo"];
+    } else if (numSoporte === "2") {
+        frasesActivas = ["nueva eps", ...obtenerFrasesServicio(servicioArchivo)];
+    } else if (numSoporte === "4") {
+        frasesActivas = ["nueva eps", "registro de", "registros asistenciales", ...obtenerFrasesServicio(servicioArchivo)];
+    } else {
+        const baseClinica = ["nueva eps", "registro de", "registros asistenciales", "historia cl"];
+        const frasesSrv = servicioArchivo
+            ? obtenerFrasesServicio(servicioArchivo)
+            : Object.values(frasesPorServicio).flat();
+        frasesActivas = [...new Set([...baseClinica, ...frasesSrv])];
+    }
 
     const spans = Array.from(textLayerDiv.querySelectorAll("span"));
     const regexFechaGlobal = new RegExp(regexFecha.source, "g");
@@ -396,39 +424,45 @@ function resaltarHallazgosEnCapaTexto(textLayerDiv, nroDocumento) {
         // Ignorar encabezados/pies de impresión y URLs del navegador
         if (ignorarTexto(lower)) continue;
 
-        const matchesEnSpan = texto.match(regexFechaGlobal) || [];
-        let cantFechas = matchesEnSpan.length;
+        let cantFechas = 0;
+        if (resaltarFechas) {
+            const matchesEnSpan = texto.match(regexFechaGlobal) || [];
+            cantFechas = matchesEnSpan.length;
 
-        // Si no hubo match completo, verificar si la fecha quedó partida con el span siguiente
-        if (cantFechas === 0 && i + 1 < spans.length) {
-            const nextTexto = (spans[i + 1].textContent || "").trim();
-            if (nextTexto && !ignorarTexto(nextTexto.toLowerCase())) {
-                const combinado = `${texto}${nextTexto}`;
-                const combinadoEsp = `${texto} ${nextTexto}`;
-                if (regexFecha.test(combinado) && !regexFecha.test(nextTexto)) {
-                    cantFechas = 1;
-                } else if (regexFecha.test(combinadoEsp) && !regexFecha.test(nextTexto)) {
-                    cantFechas = 1;
+            // Si no hubo match completo, verificar si la fecha quedó partida con el span siguiente
+            if (cantFechas === 0 && i + 1 < spans.length) {
+                const nextTexto = (spans[i + 1].textContent || "").trim();
+                if (nextTexto && !ignorarTexto(nextTexto.toLowerCase())) {
+                    const combinado = `${texto}${nextTexto}`;
+                    const combinadoEsp = `${texto} ${nextTexto}`;
+                    if (regexFecha.test(combinado) && !regexFecha.test(nextTexto)) {
+                        cantFechas = 1;
+                    } else if (regexFecha.test(combinadoEsp) && !regexFecha.test(nextTexto)) {
+                        cantFechas = 1;
+                    }
                 }
             }
         }
 
         const esFecha = cantFechas > 0;
         const esDoc = docLimpio.length >= 4 && texto.replace(/[.\s]/g, "").includes(docLimpio);
-        const esFrase = frasesClave.some((f) => lower.includes(f));
+        const esFrase = frasesActivas.some((f) => lower.includes(f));
 
         if (esFecha || esDoc || esFrase) {
             const escapeHTML = (str) =>
                 str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
             const escaparRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-            const partesRegex = [regexFecha.source];
+            const partesRegex = [];
+            if (esFecha) {
+                partesRegex.push(regexFecha.source);
+            }
             if (esDoc) {
                 // Permitir puntos o espacios opcionales entre dígitos del documento
                 partesRegex.push(docLimpio.split("").join("[.\\s]*"));
             }
             if (esFrase) {
-                frasesClave.forEach((f) => {
+                frasesActivas.forEach((f) => {
                     if (lower.includes(f)) partesRegex.push(escaparRegex(f));
                 });
             }
@@ -474,6 +508,7 @@ export async function abrirPDFModal(url, titulo, anchorEl, seleccionarFilaCallba
     if (modal) modal.style.display = "flex";
 
     currentPdfDocumento = anchorEl?.closest("tr")?.getAttribute("data-documento") || null;
+    currentPdfTitulo = titulo || "";
 
     if (anchorEl && typeof seleccionarFilaCallback === "function") {
         const fila = anchorEl.closest("tr");

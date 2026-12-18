@@ -851,9 +851,14 @@ async function procesarLoteArchivos(archivosLista) {
                 resultados[carpetaKey].servicios.add("General");
                 resultados[carpetaKey].erroresPorServicio["General"] =
                     resultados[carpetaKey].erroresPorServicio["General"] || [];
-                resultados[carpetaKey].erroresPorServicio["General"].push(
-                    `El paciente ${carpeta} no está en la matriz cargada.`
-                );
+                const docMsg = nroDocumento || carpeta;
+                let msgNoMatriz = `El paciente ${docMsg} no está en la matriz cargada.`;
+                if (paqueteParaCarpeta === "EVENTO") {
+                    msgNoMatriz = `El paciente ${docMsg} por EVENTO no está en la matriz cargada.`;
+                } else if (paqueteParaCarpeta && paqueteParaCarpeta !== "SIN_PAQUETE") {
+                    msgNoMatriz = `El paciente ${docMsg} con paquete ${paqueteParaCarpeta} no está en la matriz cargada.`;
+                }
+                resultados[carpetaKey].erroresPorServicio["General"].push(msgNoMatriz);
             }
 
             if (infoCarpeta.errorPaquete) {

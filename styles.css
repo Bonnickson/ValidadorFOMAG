@@ -3271,6 +3271,12 @@ body.theme-dark .prog-pulse-red b {
     transform: scale(1.05);
 }
 
+.pdf-file-badge-missing {
+    cursor: default;
+    border: 1px dashed rgba(239, 68, 68, 0.45);
+    opacity: 0.9;
+}
+
 /* Botón sutil y limpio para soporte 4 y 5 (sin recuadros pesados) */
 .btn-pdf-subtle {
     display: inline-flex;
@@ -4912,7 +4918,7 @@ body.theme-dark #tabla tbody tr:has(> td.carpeta-cell):not(:first-child) td {
 }
 
 .doc-title-line .carpeta-nombre {
-    font-size: 11.5px !important;
+    font-size: 13.5px !important;
     font-weight: 800 !important;
     color: var(--text-pure) !important;
     font-family: var(--font-mono) !important;
@@ -5143,6 +5149,17 @@ body.theme-dark #tabla tbody tr:has(> td.carpeta-cell):not(:first-child) td {
     border-color: #6366f1 !important;
 }
 
+/* SIN DATOS: Estilo rojo cuando no tiene ni paquete ni eventos asignados */
+.doc-package-tag.pkg-sin-datos {
+    background: rgba(239, 68, 68, 0.12) !important;
+    color: #dc2626 !important;
+    border-color: rgba(239, 68, 68, 0.4) !important;
+}
+.doc-package-tag.pkg-sin-datos:hover {
+    background: rgba(239, 68, 68, 0.22) !important;
+    border-color: #ef4444 !important;
+}
+
 /* Modo oscuro para los paquetes */
 body.theme-dark .doc-package-tag.pkg-cpf1108 {
     background: rgba(56, 189, 248, 0.16) !important;
@@ -5168,6 +5185,11 @@ body.theme-dark .doc-package-tag.pkg-cpf1106 {
     background: rgba(251, 113, 133, 0.16) !important;
     color: #fb7185 !important;
     border-color: rgba(251, 113, 133, 0.4) !important;
+}
+body.theme-dark .doc-package-tag.pkg-sin-datos {
+    background: rgba(248, 113, 113, 0.16) !important;
+    color: #f87171 !important;
+    border-color: rgba(248, 113, 113, 0.4) !important;
 }
 
 /* ================= ALINEACIÓN ESTRICTA POR CLASES EN MODO PAQUETE ================= */
@@ -6082,10 +6104,10 @@ body.theme-dark .preval-table tbody tr.preval-row-has-error {
 }
 
 .preval-doc-num {
-    font-weight: 700;
+    font-weight: 800;
     font-family: var(--font-mono);
     color: var(--text-pure);
-    font-size: 12px;
+    font-size: 13.5px !important;
 }
 
 .preval-copy-btn-group {

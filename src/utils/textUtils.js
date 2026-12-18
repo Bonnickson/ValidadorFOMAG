@@ -254,10 +254,19 @@ export function formatearErrorConIconosPDF(texto) {
     if (!texto) return "";
     return texto.replace(
         /\b([1-9](?:\s+[a-zA-Z0-9]+)?)\.pdf\b/gi,
-        (match, nombreBase) => {
+        (match, nombreBase, offset) => {
             const nombreBadge = String(nombreBase || "").toUpperCase();
             const fileName = `${nombreBase}.pdf`;
-            return `<button type="button" class="pdf-file-badge pdf-file-badge-clickable" onclick="window.abrirPDFModalPorNombre && window.abrirPDFModalPorNombre(event, '${fileName}', this); return false;" title="Clic para abrir y revisar ${fileName}"><svg viewBox="0 0 24 24" class="pdf-file-badge-icon" aria-hidden="true"><path d="M5 2h9l5 5v7H5V2z" fill="#ffffff" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><line x1="8" y1="8.5" x2="14.5" y2="8.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><line x1="8" y1="11" x2="13" y2="11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><rect x="2.5" y="13.5" width="19" height="8.5" rx="2.2" fill="currentColor"/><text x="12" y="19.8" text-anchor="middle" font-size="6.4" font-weight="800" font-family="system-ui, sans-serif" fill="#ffffff" letter-spacing="0.4">PDF</text></svg>${nombreBadge}</button>`;
+            const svgIcon = `<svg viewBox="0 0 24 24" class="pdf-file-badge-icon" aria-hidden="true"><path d="M5 2h9l5 5v7H5V2z" fill="#ffffff" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><line x1="8" y1="8.5" x2="14.5" y2="8.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><line x1="8" y1="11" x2="13" y2="11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><rect x="2.5" y="13.5" width="19" height="8.5" rx="2.2" fill="currentColor"/><text x="12" y="19.8" text-anchor="middle" font-size="6.4" font-weight="800" font-family="system-ui, sans-serif" fill="#ffffff" letter-spacing="0.4">PDF</text></svg>`;
+
+            const antes = texto.slice(Math.max(0, offset - 35), offset).toLowerCase();
+            const esFaltante = /(?:falta(?:\s+(?:el|la|archivo|soporte))?|no\s+existe|no\s+se\s+encontr[oó]|sin\s+(?:el\s+)?soporte)\s*$/i.test(antes);
+
+            if (esFaltante) {
+                return `<span class="pdf-file-badge pdf-file-badge-missing" title="Soporte faltante: ${fileName}">${svgIcon}${nombreBadge}</span>`;
+            }
+
+            return `<button type="button" class="pdf-file-badge pdf-file-badge-clickable" onclick="window.abrirPDFModalPorNombre && window.abrirPDFModalPorNombre(event, '${fileName}', this); return false;" title="Clic para abrir y revisar ${fileName}">${svgIcon}${nombreBadge}</button>`;
         }
     );
 }
@@ -332,4 +341,207 @@ export function sugerirPeriodoDeTexto(texto) {
         }
     }
     return null;
+}
+
+/**
+ * Calcula la distancia de Levenshtein entre dos cadenas cortas.
+ */
+function distanciaLevenshtein(a, b) {
+    const m = a.length;
+    const n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 0; i <= m; i++) dp[i][0] = i;
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            dp[i][j] = Math.min(
+                dp[i - 1][j] + 1,
+                dp[i][j - 1] + 1,
+                dp[i - 1][j - 1] + cost
+            );
+        }
+    }
+    return dp[m][n];
+}
+
+/**
+ * Analiza un nombre de archivo no permitido y devuelve un mensaje descriptivo con la posible anomalía.
+ */
+export function diagnosticarArchivoNoPermitido(nombreArchivo) {
+    const baseMsg = `Archivo no permitido: ${nombreArchivo}`;
+    if (!nombreArchivo) return baseMsg;
+
+    const limpio = String(nombreArchivo).trim();
+    if (!/\.pdf$/i.test(limpio)) {
+        return `${baseMsg} (solo se permiten archivos .pdf)`;
+    }
+
+    const sinExt = limpio
+        .replace(/\.pdf$/i, "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim();
+
+    const codigosValidos = [
+        "paq", "vmrj", "vm", "enf12n", "enf12", "enf24", "enf6", "enf8", "enf",
+        "cui12n", "cui12", "cui24", "cui6", "cui8", "venf", "ch", "cs",
+        "tf", "tr", "succion", "suc", "trs", "ts", "psi", "to", "fon", "nut", "apl", "om",
+    ];
+    const setCodigosValidos = new Set(codigosValidos);
+
+    // 0. Detectar sufijos de copia/duplicado/versión al final: (1), - copia, _v2, final, ok, etc.
+    const sinSufijoCopia = sinExt
+        .replace(/\s*\(\d+\)\s*$/i, "")
+        .replace(/[\s_-]*(?:copia|copy|final|ok|corregido|nuevo|v\d+)\s*$/i, "")
+        .trim();
+    if (sinSufijoCopia && sinSufijoCopia !== sinExt) {
+        const matchCopia = sinSufijoCopia.match(/^([2-6])(?:\s+([a-z0-9]+))?$/i);
+        if (matchCopia) {
+            const cNum = matchCopia[1];
+            const cSrv = (matchCopia[2] || "").toLowerCase();
+            if ((cNum === "3" && !cSrv) || (cSrv && setCodigosValidos.has(cSrv))) {
+                const sugerido = cSrv ? `${cNum} ${cSrv.toUpperCase()}` : cNum;
+                return `${baseMsg} (parece tener un sufijo de copia o duplicado; debe llamarse exactamente "${sugerido}")`;
+            }
+        }
+    }
+
+    // 1. Detectar orden invertido: "vm 5", "tf 4", "paq 2", "cui12 5"
+    const matchInvertido = sinExt.match(/^([a-z0-9]+)\s+([2-6])$/i);
+    if (matchInvertido) {
+        const srvInv = matchInvertido[1].toLowerCase();
+        const numInv = matchInvertido[2];
+        if (setCodigosValidos.has(srvInv)) {
+            return `${baseMsg} (el número de soporte debe ir primero: "${numInv} ${srvInv.toUpperCase()}")`;
+        }
+    }
+
+    const matchPrefijo = sinExt.match(/^(\d+)\s*[-_.\s]*(.*)$/i);
+    if (!matchPrefijo) {
+        if (/^(?:adres|fosyga|ruaf|bdua)/i.test(sinExt)) {
+            return `${baseMsg} (el soporte ADRES debe nombrarse únicamente "3")`;
+        }
+        const sinExtCompacto = sinExt.replace(/[\s_-]+/g, "").toLowerCase();
+        if (setCodigosValidos.has(sinExtCompacto)) {
+            return `${baseMsg} (falta el número de soporte al inicio, ej: "2 ${sinExtCompacto.toUpperCase()}", "4 ${sinExtCompacto.toUpperCase()}" o "5 ${sinExtCompacto.toUpperCase()}")`;
+        }
+        return `${baseMsg} (falta el número de soporte al inicio: 2, 3, 4, 5 o 6)`;
+    }
+
+    const num = matchPrefijo[1];
+    const restoRaw = (matchPrefijo[2] || "").trim();
+    const restoLower = restoRaw.toLowerCase();
+    const restoCompacto = restoLower.replace(/[\s_-]+/g, "");
+
+    if (num === "1") {
+        return `${baseMsg} (no se usa prefijo "1"; los soportes válidos inician en 2, 3, 4, 5 o 6)`;
+    }
+    if (!["2", "3", "4", "5", "6"].includes(num)) {
+        return `${baseMsg} (prefijo "${num}" inválido; solo se permiten 2, 3, 4, 5 o 6)`;
+    }
+
+    // Prefijo sin servicio
+    if (!restoCompacto) {
+        if (num === "6") {
+            return `${baseMsg} (el soporte 6 requiere código, ej: "6 OM")`;
+        }
+        return `${baseMsg} (falta indicar el código del servicio después del "${num}", ej: "${num} PAQ", "${num} VM", "${num} TF")`;
+    }
+
+    // 2. Archivo 3 (ADRES) con texto adicional
+    if (num === "3") {
+        return `${baseMsg} (el soporte ADRES debe llamarse únicamente "3")`;
+    }
+
+    // 3. Paquete mal escrito: pq, pqt, paqe, paquete, cpf1108, e890190, 1108
+    if (/^(?:pq|pqt|paqe|paquet|paquete|paq\w*)$/.test(restoCompacto) && restoCompacto !== "paq") {
+        return `${baseMsg} (para paquete debe llamarse "${num} PAQ")`;
+    }
+    if (num === "2" && /^(?:cpf\d+|e89\d+|110\d+|1225|cronico)$/.test(restoCompacto)) {
+        return `${baseMsg} (no debe llevar el código del paquete; para autorización de paquete debe llamarse "2 PAQ")`;
+    }
+
+    // 4. Cuidador escrito como CUID... o con "H" / "HS" / "HRS" al final (ej: cuid12, cui12h, cuid12nh, cui12hrs)
+    const matchCuid = restoCompacto.match(/^cuid?(6|8|12|24)(n?)(?:h|hs|hrs|hora|horas)?$/);
+    if (matchCuid) {
+        const [, horas, noc] = matchCuid;
+        const sugerido = `${num} CUI${horas}${noc.toUpperCase()}`;
+        const teniaD = restoCompacto.startsWith("cuid");
+        const teniaH = /(?:h|hs|hrs|hora|horas)$/.test(restoCompacto);
+        if (teniaD && teniaH) {
+            return `${baseMsg} (el código es "CUI" sin "D" y sin "H" al final; debe ser "${sugerido}")`;
+        }
+        if (teniaD) {
+            return `${baseMsg} (el código de cuidador es "CUI" sin "D"; debe ser "${sugerido}")`;
+        }
+        if (teniaH) {
+            return `${baseMsg} (sobra la "H" de horas al final; debe ser "${sugerido}")`;
+        }
+        return `${baseMsg} (formato correcto: "${sugerido}")`;
+    }
+    if (/^cui(?:d(?:ador)?)?$/.test(restoCompacto)) {
+        return `${baseMsg} (debe indicar las horas del turno: "${num} CUI6", "${num} CUI8", "${num} CUI12", "${num} CUI12N" o "${num} CUI24")`;
+    }
+
+    // 5. Enfermería con "H" / "HS" / "HRS" o variaciones (ej: enf12h, enf 12, enf12nh, aux12h)
+    const matchEnf = restoCompacto.match(/^(?:enf|enfermeria|aux|auxiliar)(6|8|12|24)(n?)(?:h|hs|hrs|hora|horas)?$/);
+    if (matchEnf) {
+        const [, horas, noc] = matchEnf;
+        const sugerido = `${num} ENF${horas}${noc.toUpperCase()}`;
+        if (/(?:h|hs|hrs|hora|horas)$/.test(restoCompacto)) {
+            return `${baseMsg} (sobra la "H" de horas al final; debe ser "${sugerido}")`;
+        }
+        return `${baseMsg} (formato correcto: "${sugerido}")`;
+    }
+    if (/^(?:enfermer|auxiliar|aux)/.test(restoCompacto)) {
+        return `${baseMsg} (use el código corto: "${num} ENF" o "${num} ENF12" según el turno)`;
+    }
+
+    // 6. Aplicación de medicamentos mal escrita (ej: apli, aplic, aplicacion, dosis, med)
+    if (/^(?:apli|aplic|aplicacion|apl\d+|dosis|medicamento)$/.test(restoCompacto)) {
+        return `${baseMsg} (para aplicación de medicamentos debe ser "${num} APL")`;
+    }
+
+    // 7. Reglas por palabras clave / nombres largos de servicios
+    const reglasPalabras = [
+        { re: /(?:psic|psico)/, code: "PSI" },
+        { re: /(?:fono|lenguaje)/, code: "FON" },
+        { re: /(?:nutri|dieta)/, code: "NUT" },
+        { re: /(?:fisio|terapia\s*f|tfis)/, code: "TF" },
+        { re: /(?:suc|aspirac)/, code: "TRS" },
+        { re: /(?:resp|terapia\s*r|tresp)/, code: "TR" },
+        { re: /(?:ocup|terapia\s*o|tocup)/, code: "TO" },
+        { re: /(?:trab|social|tsocial)/, code: "TS" },
+        { re: /(?:valoracion|visita\s*med|medic|vmed)/, code: "VM" },
+        { re: /(?:venf|jefe|visita\s*enf)/, code: "VENF" },
+        { re: /(?:orden|om)/, code: "OM" },
+    ];
+    for (const { re, code } of reglasPalabras) {
+        if (re.test(restoLower) || re.test(restoCompacto)) {
+            return `${baseMsg} (código no válido; posible nombre correcto: "${num} ${code}")`;
+        }
+    }
+
+    // 8. Código válido pero sin espacio, con guiones, espacios múltiples o caracteres extra
+    if (setCodigosValidos.has(restoCompacto)) {
+        return `${baseMsg} (debe separarse con un solo espacio: "${num} ${restoCompacto.toUpperCase()}")`;
+    }
+
+    // 9. Búsqueda inteligente por similitud (Levenshtein <= 2) contra códigos válidos
+    let mejorCodigo = null;
+    let mejorDist = 3;
+    for (const cod of codigosValidos) {
+        if (Math.abs(cod.length - restoCompacto.length) > 2) continue;
+        const d = distanciaLevenshtein(restoCompacto, cod);
+        if (d < mejorDist) {
+            mejorDist = d;
+            mejorCodigo = cod;
+        }
+    }
+    if (mejorCodigo) {
+        return `${baseMsg} (posible error de escritura; ¿quisiste decir "${num} ${mejorCodigo.toUpperCase()}"?)`;
+    }
+
+    return baseMsg;
 }

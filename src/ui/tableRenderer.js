@@ -552,12 +552,15 @@ function renderPaqueteFilas(
     const esFilaEventoEnTabla = paqueteCodigo === "EVENTO" || (r.datosMatriz && !r.datosMatriz.paqueteRaw && r.datosMatriz.esFacturarEvento) || (r.datosMatriz?.esFacturarEvento && !r.datosMatriz?.paquete);
     let descTexto = estaParametrizado ? (paqueteInfo.descripcion || paqueteInfo.nombre) : "No parametrizado";
     let descStyle = estaParametrizado ? "" : "color: #ef4444; font-weight: 700;";
+    let sinPaqueteNiEventosTabla = false;
 
     if (esFilaEventoEnTabla) {
         const evs = r.datosMatriz?.serviciosEvento || {};
         const nombresEvCompleto = {
             VM: "Valoración medicina general",
             VMRJ: "Visita médica riesgo jurídico",
+            VENF: "Visita enfermería",
+            ENF: "Enfermería",
             ENF6: "Turno enfermería 6 horas",
             ENF8: "Turno enfermería 8 horas",
             ENF12: "Turno enfermería 12 horas",
@@ -568,28 +571,63 @@ function renderPaqueteFilas(
             CUID12: "Turno cuidador 12 horas",
             CUID12N: "Turno cuidador 12 horas nocturno",
             CUID24: "Turno cuidador 24 horas",
+            CUI6: "Turno cuidador 6 horas",
+            CUI8: "Turno cuidador 8 horas",
+            CUI12: "Turno cuidador 12 horas",
+            CUI12N: "Turno cuidador 12 horas nocturno",
+            CUI24: "Turno cuidador 24 horas",
             TS: "Trabajo social",
+            TF: "Terapia física",
+            TR: "Terapia respiratoria",
+            TRS: "Terapia respiratoria y succión",
+            SUCCION: "Succión",
+            TO: "Terapia ocupacional",
+            FON: "Fonoaudiología",
+            PSI: "Psicología",
+            NUT: "Nutrición",
+            APL: "Aplicación de medicamentos",
         };
-        const listaNombres = Object.entries(evs)
+        let listaNombres = Object.entries(evs)
             .filter(([_, cant]) => cant > 0)
             .map(([cod]) => nombresEvCompleto[cod] || cod);
-        descTexto = listaNombres.length > 0 ? listaNombres.join("<br>") : "Validación por Evento";
-        descStyle = "white-space: normal; line-height: 1.25; color: var(--text-secondary);";
+
+        // Si la matriz no tiene eventos registrados (o no está en matriz), mostrar los servicios detectados en la carpeta
+        if (listaNombres.length === 0 && serviciosArray.length > 0) {
+            listaNombres = serviciosArray.map((cod) => nombresEvCompleto[cod] || cod);
+        }
+
+        if (listaNombres.length > 0) {
+            descTexto = listaNombres.join("<br>");
+            descStyle = "white-space: normal; line-height: 1.25; color: var(--text-secondary);";
+        } else if (r.datosMatriz && !r.datosMatriz.paqueteRaw) {
+            sinPaqueteNiEventosTabla = true;
+            descTexto = "Sin paquete ni eventos";
+            descStyle = "white-space: normal; line-height: 1.25; color: #ef4444; font-weight: 700;";
+        } else {
+            descTexto = "Validación por Evento";
+            descStyle = "white-space: normal; line-height: 1.25; color: var(--text-secondary);";
+        }
     }
+
+    const paqueteTagDisplay = sinPaqueteNiEventosTabla ? "SIN ASIGNAR" : paqueteCodigo;
+    const paqueteClaseDisplay = sinPaqueteNiEventosTabla ? "pkg-sin-datos" : paqueteClase;
+    const btnReglasPaqueteHTML = sinPaqueteNiEventosTabla
+        ? ""
+        : `<button type="button" class="btn-package-rules" onclick="mostrarModalReglasPaquete('${paqueteCodigo}')" title="Ver reglas y detalles de ${paqueteInfo.nombre}">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                        </button>`;
 
     trHeader.innerHTML = `
         <td rowspan="${totalFilasLote}" class="carpeta-cell doc-header-grouped">
             <div class="doc-badge-stack">
                 ${auditorBadgeHTML}
                 <div class="doc-package-container">
-                    <div class="doc-package-tag ${paqueteClase}" title="${paqueteInfo.nombre} (${esMatrizVirtual ? 'Origen: Matriz Excel' : 'Origen: Carpeta de soportes'})">
+                    <div class="doc-package-tag ${paqueteClaseDisplay}" title="${sinPaqueteNiEventosTabla ? 'Sin paquete ni eventos asignados en la matriz' : `${paqueteInfo.nombre} (${esMatrizVirtual ? 'Origen: Matriz Excel' : 'Origen: Carpeta de soportes'})`}">
                         ${iconoBadgeSVG}
-                        <span class="package-name" title="${paqueteInfo.nombre}">${paqueteCodigo}</span>
-                        <button type="button" class="btn-package-rules" onclick="mostrarModalReglasPaquete('${paqueteCodigo}')" title="Ver reglas y detalles de ${paqueteInfo.nombre}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-                        </button>
+                        <span class="package-name" title="${sinPaqueteNiEventosTabla ? 'Sin paquete ni eventos' : paqueteInfo.nombre}">${paqueteTagDisplay}</span>
+                        ${btnReglasPaqueteHTML}
                     </div>
-                    <div class="doc-package-desc" style="${descStyle}" title="${paqueteInfo.nombre}">${descTexto}</div>
+                    <div class="doc-package-desc" style="${descStyle}" title="${sinPaqueteNiEventosTabla ? 'Sin paquete ni eventos asignados en la matriz' : paqueteInfo.nombre}">${descTexto}</div>
                 </div>
                 <div class="doc-title-line">
                     <button class="copy-inline-btn" onclick="copiarNumero(event,'${nombreLimpio}')" title="Copiar sólo documento/carpeta">📋</button>

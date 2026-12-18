@@ -15,6 +15,7 @@ import {
     estaFechaEnPeriodo,
     formatearPeriodoLegible,
     contieneDocumento,
+    diagnosticarArchivoNoPermitido,
 } from "../utils/textUtils.js";
 import {
     extraerTextoPDF,
@@ -84,7 +85,7 @@ export function validarArchivosPermitidosEvento(
         // Agregar los archivos no permitidos como errores del servicio General
         archivosNoPermitidos.forEach((archivo) => {
             resultados[carpeta].erroresPorServicio["General"].push(
-                `Archivo no permitido: ${archivo}`
+                diagnosticarArchivoNoPermitido(archivo)
             );
         });
 

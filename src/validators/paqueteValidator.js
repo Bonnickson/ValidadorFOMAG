@@ -26,6 +26,7 @@ import {
     formatearPeriodoLegible,
     contieneDocumento,
     contieneCodigoPaquete,
+    diagnosticarArchivoNoPermitido,
 } from "../utils/textUtils.js";
 import {
     extraerTextoPDF,
@@ -95,7 +96,7 @@ export function validarArchivosPermitidosPaquete(
         // Agregar los archivos no permitidos como errores del servicio General
         archivosNoPermitidos.forEach((archivo) => {
             resultados[carpeta].erroresPorServicio["General"].push(
-                `Archivo no permitido: ${archivo}`
+                diagnosticarArchivoNoPermitido(archivo)
             );
         });
 
@@ -394,9 +395,13 @@ export async function validarPorPaquete(
                 ? (resultados[carpeta].fechasPorServicio?.["TRS"]?.length || resultados[carpeta].fechasPorServicio?.["SUCCION"]?.length || 0)
                 : (resultados[carpeta].fechasPorServicio?.[s]?.length || 0);
 
-            const tieneArchivo = resultados[carpeta].servicios?.has(s) || 
-                (s === "TRS" && resultados[carpeta].servicios?.has("SUCCION")) ||
-                (s === "SUCCION" && resultados[carpeta].servicios?.has("TRS"));
+            const tieneArchivo5 = (srv) => {
+                const estado5 = resultados[carpeta].pdfsPorServicio?.[srv]?.["5"];
+                return Boolean(estado5 && estado5 !== "—");
+            };
+            const tieneArchivo = tieneArchivo5(s) ||
+                (s === "TRS" && tieneArchivo5("SUCCION")) ||
+                (s === "SUCCION" && tieneArchivo5("TRS"));
 
             const nombreSoporte = `5 ${s.toLowerCase()}.pdf`;
 
@@ -423,7 +428,7 @@ export async function validarPorPaquete(
                     convenio === "nueva-eps" && tipoPaquete === "EVENTO" && s === "VM";
                 if (tieneArchivo && cantEncontrada > 0 && !esVmRequisitoEventoNuevaEps) {
                     resultados[carpeta].erroresPorServicio["General"].push(
-                        `${s}: En matriz es 0, pero en ${nombreSoporte} hay ${cantEncontrada}`
+                        `${s}: En matriz hay 0, pero en ${nombreSoporte} hay ${cantEncontrada}`
                     );
                 }
             }
